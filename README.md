@@ -32,21 +32,25 @@ directory):
 | `collection.report.json` | Metadata and run statistics (counts, issues, source hash) |
 | `report.html` | Interactive, self-contained report: search, filters, sorting, directory tree — just open it in a browser |
 
-Examples — every one of these is the same command, no type mentioned:
+Examples — every one of these is the same command, no type mentioned
+(with the venv activated, so plain `python` is the venv interpreter;
+replace the filename with the path to your file):
 
 ```bash
-.venv/bin/python dex.py directory_extractor/tests/fixtures/sample-users.ldif ./out/ldif
-.venv/bin/python dex.py directory_extractor/tests/fixtures/example.zone ./out/dns
-.venv/bin/python dex.py File/Domain.dat ./out/ad
-.venv/bin/python dex.py File/gpos/bloodhound/20260629103250_users.json ./out/bloodhound
-.venv/bin/python dex.py File/gpos/ldap/sevenkingdoms.local.sqlite ./out/sqlite
-.venv/bin/python dex.py File/gpos/sysvols/sevenkingdoms.local ./out/sysvol
-.venv/bin/python dex.py File/evtx-real/dicovery_4661_net_group_domain_admins_target.evtx ./out/evtx
+python dex.py Domain.dat ./dat-report
+python dex.py sample-users.ldif ./ldif-report
+python dex.py example.zone ./dns-report
+python dex.py 20260629103250_users.json ./bloodhound-report
+python dex.py sevenkingdoms.local.sqlite ./sqlite-report
+python dex.py sevenkingdoms.local ./sysvol-report
+python dex.py dicovery_4661_net_group_domain_admins_target.evtx ./evtx-report
 ```
 
-(`File/` is a local, git-ignored folder of sample data that may not exist on
-a fresh clone; the two `tests/fixtures/` examples above always work.
-Committed sample copies live in `directory_extractor/tests/fixtures/`.)
+(The sample files named above live in the local, git-ignored `File/`
+folder — e.g. `File/Domain.dat`, `File/gpos/bloodhound/…_users.json`,
+`File/evtx-real/…evtx` — which may not exist on a fresh clone; committed
+sample copies of the LDIF and zone examples live in
+`directory_extractor/tests/fixtures/`.)
 
 ## Supported file types
 

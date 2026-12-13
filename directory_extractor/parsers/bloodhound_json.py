@@ -90,7 +90,6 @@ def _attribute(name: str, value) -> AttributeValue:
         name=name,
         raw=raw,
         decoded=decoded,
-        digests=[""] * len(raw),
     )
 
 
@@ -101,7 +100,6 @@ def _blob_attribute(name: str, value) -> AttributeValue:
         name=name,
         raw=[_json_text(value)],
         decoded=[count],
-        digests=[""],
     )
 
 

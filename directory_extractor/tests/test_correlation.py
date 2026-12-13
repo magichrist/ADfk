@@ -14,7 +14,7 @@ SRV_OWNER = "_ldap._tcp.dc._msdcs.example.com"
 
 
 def _source():
-    return SourceRef("test", "test", "hash")
+    return SourceRef("test", "test")
 
 
 def _computer(hostname="dc01.example.com", *, dn=COMPUTER_DN, attr_key="dNSHostName",
@@ -39,7 +39,7 @@ def _computer(hostname="dc01.example.com", *, dn=COMPUTER_DN, attr_key="dNSHostN
 def _dns(owner, type_, rdata=None):
     if rdata is None:
         rdata = {"address": "192.168.10.10"} if type_.upper() in ("A", "AAAA") else {}
-    return DnsRecord("example.com", owner, type_, "IN", 3600, rdata, "test", "hash")
+    return DnsRecord("example.com", owner, type_, "IN", 3600, rdata, "test")
 
 
 def _a(owner="dc01.example.com", address="192.168.10.10"):
@@ -233,7 +233,7 @@ class TestCorrelateMiniature(unittest.TestCase):
             _dns(SRV_OWNER, "SRV", {"target": ""}),
             _dns(SRV_OWNER, "SRV", {"target": None}),
             DnsRecord("example.com", "dc01.example.com", "SRV", "IN", 3600,
-                      {"nope": 1}, "test", "hash"),
+                      {"nope": 1}, "test"),
             _dns("", "SRV", {"priority": 0, "weight": 1, "port": 389,
                              "target": "dc01.example.com"}),
         ]

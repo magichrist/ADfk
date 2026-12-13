@@ -51,9 +51,6 @@ class TestDnsZoneFixture(unittest.TestCase):
             self.assertEqual(record.source_type, "dns_zone")
             self.assertIsInstance(record.ttl, int)
             self.assertGreaterEqual(record.ttl, 0)
-            self.assertIsNotNone(
-                SHA256_RE.fullmatch(record.raw_data_sha256), record.raw_data_sha256
-            )
             self.assertTrue(record.owner)
 
     def test_soa_for_example_with_serial_1(self):
@@ -114,18 +111,14 @@ class TestDnsZoneFixture(unittest.TestCase):
         self.assertEqual(len(matches), 1)
         self.assertIn("foo foo foo", matches[0].rdata["strings"])
 
-    def test_unknownish_types_preserve_text_and_sha256(self):
+    def test_unknownish_types_preserve_text(self):
         gpos = [r for r in self.records if r.type == "GPOS"]
         self.assertTrue(gpos)
         for record in gpos:
             self.assertIn("text", record.rdata)
-            self.assertIn("raw_sha256", record.rdata)
-            self.assertIsNotNone(SHA256_RE.fullmatch(record.rdata["raw_sha256"]))
-            self.assertEqual(record.rdata["raw_sha256"], record.raw_data_sha256)
         unknown = [r for r in self.records if r.type == "TYPE999"]
         self.assertTrue(unknown)
         self.assertIn("text", unknown[0].rdata)
-        self.assertEqual(unknown[0].rdata["raw_sha256"], unknown[0].raw_data_sha256)
 
     def test_caa_and_ds_structured(self):
         caa = [
@@ -551,13 +544,10 @@ class TestRdataToDict(unittest.TestCase):
              "digest": "123456789abcdef67890123456789abcdef67890"},
         )
 
-    def test_unknown_generic_preserves_text_and_sha256(self):
+    def test_unknown_generic_preserves_text(self):
         result = rdata_to_dict(self._rd("TYPE999", r"\# 4 0a000001"))
         self.assertIn("#", result["text"])
-        self.assertEqual(
-            result["raw_sha256"],
-            hashlib.sha256(b"\x0a\x00\x00\x01").hexdigest(),
-        )
+        self.assertNotIn("raw_sha256", result)
 
 
 class TestDnsZonePipeline(unittest.TestCase):

@@ -35,7 +35,7 @@ def write_csv(result: ExtractionResult, path: Path) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fields = ["dn", "object_type", "object_sid", "object_guid",
-              "object_classes", "attributes", "source_type", "source_sha256"]
+              "object_classes", "attributes", "source_type"]
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
@@ -48,7 +48,6 @@ def write_csv(result: ExtractionResult, path: Path) -> Path:
                 "object_classes": ";".join(obj.object_classes),
                 "attributes": json.dumps(obj.to_dict()["attributes"], ensure_ascii=False),
                 "source_type": obj.source.source_type,
-                "source_sha256": obj.source.source_sha256,
             })
     return path
 

@@ -54,12 +54,14 @@ def _escape_for_js(obj: Any) -> str:
 def _report_safe(value: Any) -> Any:
     """Shrink embedded data for the HTML report.
 
-    Binary blobs are referenced by digest only: full raw values stay in the
-    JSON/NDJSON exports, never in the human-readable report.
+    Binary blobs are referenced by byte length only: full raw values stay
+    in the JSON/NDJSON exports, never in the human-readable report.
     """
     if isinstance(value, dict):
-        if "base64" in value and "sha256" in value:
-            return {"binary_sha256": str(value["sha256"])[:16]}
+        if "base64" in value:
+            encoded = str(value["base64"])
+            padding = len(encoded) - len(encoded.rstrip("="))
+            return {"binary_bytes": len(encoded) * 3 // 4 - padding}
         return {k: _report_safe(v) for k, v in value.items()}
     if isinstance(value, list):
         return [_report_safe(v) for v in value]
@@ -961,7 +963,6 @@ function fmtVal(v){
   if(v===undefined||v==="") return "";
   if(Array.isArray(v)) return v.map(fmtVal).filter(x=>x!=="").join(", ");
   if(typeof v==="object"){
-    if(v.binary_sha256) return "binary · sha256:"+v.binary_sha256+"…";
     return Object.entries(v).map(([k2,val])=>k2+": "+fmtVal(val)).join(" · ");
   }
   return fmtTime(v);
@@ -1020,7 +1021,6 @@ function renderDetail(rec,fmt){
   } else if(t==="dns"){
     html+=`<h3>${esc(rec.owner||"")}</h3><div class="meta">zone: ${esc(rec.zone||".")} · type: ${esc(rec.type||"")} · class: ${esc(rec.class||"")} · ttl: ${esc(rec.ttl==null?"":rec.ttl)}${rec.timestamp?` · ${esc(fmtTime(rec.timestamp))}`:""}</div>`;
     html+="<h4>RDATA</h4>"+attrBlocks(rec.rdata||{});
-    if(rec.raw_data_sha256) html+=`<div class="meta">raw_sha256: <span class="mono">${esc(rec.raw_data_sha256)}</span></div>`;
   } else {
     html+=`<h3>${esc(eventInfoText(rec.event_id))} · ${esc(rec.channel||"")}</h3><div class="meta">${esc(fmtTime(rec.timestamp))} · ${esc(rec.provider||"")} · ${esc(rec.computer||"")} · level: ${esc(rec.level==null?"":rec.level)}</div>`;
     html+="<h4>Event data</h4>"+attrBlocks(rec.data||{});
@@ -1830,8 +1830,6 @@ def _render(data: dict[str, Any]) -> str:
             raw = str(meta[key])
             value = _pretty_time(raw) if key in ("collected_at", "artifact_time") else raw
             info_rows.append((label, value, False, raw if raw != value else None))
-    if meta.get("source_sha256"):
-        info_rows.append(("SHA-256", str(meta["source_sha256"]), True, None))
     for key, value in stats.items():
         if value or key in ("parsing_failures", "warnings"):
             info_rows.append((key, str(value), False, None))

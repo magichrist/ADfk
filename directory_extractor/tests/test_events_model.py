@@ -28,8 +28,7 @@ def make_event(**overrides):
         keywords=["audit"],
         record_id=12345,
         data={"TargetUserName": "alice", "Tags": ["a", "b"]},
-        source=SourceRef("fake_evtx", "input.evtx", "deadbeef"),
-        raw_xml_sha256="cafe1234",
+        source=SourceRef("fake_evtx", "input.evtx"),
     )
     kwargs.update(overrides)
     return EventRecord(**kwargs)
@@ -50,9 +49,9 @@ class FakeMixedExtractor:
             dn="CN=Alice,DC=example,DC=com",
             object_classes=["top", "user"],
             attributes={"cn": AttributeValue("cn", raw=["Alice"], decoded=["Alice"])},
-            source=SourceRef("fake_mixed", "input.fake", "hash"),
+            source=SourceRef("fake_mixed", "input.fake"),
         )
-        yield make_event(source=SourceRef("fake_evtx", "input.evtx", "deadbeef"))
+        yield make_event(source=SourceRef("fake_evtx", "input.evtx"))
 
 
 class TestEventRecordModel(unittest.TestCase):
@@ -70,22 +69,20 @@ class TestEventRecordModel(unittest.TestCase):
         self.assertEqual(data["keywords"], ["audit"])
         self.assertEqual(data["record_id"], 12345)
         self.assertEqual(data["data"], {"TargetUserName": "alice", "Tags": ["a", "b"]})
-        self.assertEqual(data["raw_xml_sha256"], "cafe1234")
         self.assertEqual(data["source"]["source_type"], "fake_evtx")
         self.assertEqual(data["source"]["source_name"], "input.evtx")
-        self.assertEqual(data["source"]["source_sha256"], "deadbeef")
         # Must be JSON-serializable as-is.
         json.dumps(data)
 
     def test_positional_construction_order(self):
         # Binding interface order:
         # timestamp, channel, provider, event_id, computer, level, task,
-        # opcode, keywords, record_id, data, source, raw_xml_sha256
+        # opcode, keywords, record_id, data, source
         event = EventRecord(
             "2024-01-02T03:04:05Z", "Security", "Provider", 4625,
             "dc01", 0, 12544, 0, "audit", 99,
             {"IpAddress": "10.0.0.1"},
-            SourceRef("evtx", "x.evtx", "hash"), "abc",
+            SourceRef("evtx", "x.evtx"),
         )
         data = event.to_dict()
         self.assertEqual(data["timestamp"], "2024-01-02T03:04:05Z")
@@ -100,7 +97,6 @@ class TestEventRecordModel(unittest.TestCase):
         self.assertEqual(data["record_id"], 99)
         self.assertEqual(data["data"], {"IpAddress": "10.0.0.1"})
         self.assertEqual(data["source"]["source_name"], "x.evtx")
-        self.assertEqual(data["raw_xml_sha256"], "abc")
 
     def test_existing_result_dicts_gain_empty_events(self):
         meta = new_metadata("users.ldif", "ldif", "ldif", "1.0.0")
@@ -145,12 +141,11 @@ class TestEventsPipelineAndExporters(unittest.TestCase):
         self.assertEqual(result.stats.events_extracted, 1)
         self.assertEqual(len(result.events), 1)
         self.assertEqual(result.events[0].event_id, 4661)
-        # collection_id stamped on the event's own SourceRef; parser-set
-        # provenance (sha) is deliberately preserved, unlike object overwrite.
+        # collection_id stamped on the event's own SourceRef.
         self.assertEqual(result.events[0].source.collection_id,
                          result.metadata.collection_id)
         self.assertEqual(result.events[0].source.source_type, "fake_evtx")
-        self.assertEqual(result.events[0].source.source_sha256, "deadbeef")
+        self.assertEqual(result.events[0].source.source_name, "input.evtx")
 
     def test_max_records_applies_to_objects_and_events_combined(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -194,8 +189,7 @@ class TestEventsPipelineAndExporters(unittest.TestCase):
             text = target.read_text(encoding="utf-8")
         self.assertEqual(fieldnames, ["dn", "object_type", "object_sid",
                                       "object_guid", "object_classes",
-                                      "attributes", "source_type",
-                                      "source_sha256"])
+                                      "attributes", "source_type"])
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["dn"], "CN=Alice,DC=example,DC=com")
         self.assertNotIn("4661", text)

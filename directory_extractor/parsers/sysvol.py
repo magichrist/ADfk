@@ -1,7 +1,7 @@
 """SYSVOL / Group Policy inventory parser.
 
 Walks a SYSVOL ``Policies`` tree and yields one DirectoryObject per policy
-directory. File contents are inventoried by hash; only structured results
+directory. Files are inventoried by path and size; only structured results
 (GPT.INI version, Registry.pol entries, INF key/values, preference-XML
 shape) are decoded. Script contents are never read into output.
 Preference ``cpassword`` attributes are flagged by presence only — their
@@ -10,7 +10,6 @@ values are never stored, decrypted, or exported.
 from __future__ import annotations
 
 import configparser
-import hashlib
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -25,8 +24,6 @@ from directory_extractor.decoders.registry_pol import decode_registry_pol
 
 GUID_RE = re.compile(r"^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-"
                      r"[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$")
-MAX_HASH_BYTES = 16 * 1024 * 1024
-HASH_PREFIX_BYTES = 1024 * 1024
 SCRIPT_SUFFIXES = {".ps1", ".bat", ".cmd"}
 
 
@@ -64,17 +61,6 @@ def _find_policies_roots(source: Path) -> list[Path]:
                 if child.name.lower() == "policies":
                     _consider(child)
     return roots
-
-
-def _hash_file(path: Path) -> tuple[str, bool]:
-    size = path.stat().st_size
-    digest = hashlib.sha256()
-    if size <= MAX_HASH_BYTES:
-        digest.update(path.read_bytes())
-        return digest.hexdigest(), False
-    with path.open("rb") as stream:
-        digest.update(stream.read(HASH_PREFIX_BYTES))
-    return digest.hexdigest(), True
 
 
 def _decode_text(path: Path) -> str:
@@ -234,9 +220,7 @@ class SysvolExtractor:
                 continue  # resolved path escapes the policy tree (symlink)
             rel = file_path.relative_to(policy_dir).as_posix()
             try:
-                digest, truncated = _hash_file(file_path)
-                inventory.append({"path": rel, "size": file_path.stat().st_size,
-                                  "sha256": digest, "truncated": truncated})
+                inventory.append({"path": rel, "size": file_path.stat().st_size})
             except OSError:
                 continue
             suffix = file_path.suffix.lower()
@@ -268,7 +252,6 @@ class SysvolExtractor:
                 raw=[pol_raw if pol_raw is not None else b""],
                 decoded=[pol_entries],
                 binary=pol_raw is not None,
-                digests=[hashlib.sha256(pol_raw).hexdigest() if pol_raw else ""],
             )
         if inf_data:
             attributes["inf_files"] = _attr("inf_files", inf_data)

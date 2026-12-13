@@ -129,7 +129,7 @@ def _normalize(entry: dict, conn: Any, uri: str, options: dict) -> DirectoryObje
         dn=entry["dn"],
         object_classes=classes,
         attributes=attributes,
-        source=SourceRef("ldap_live", uri, ""),
+        source=SourceRef("ldap_live", uri),
         object_sid=str(lowered["objectsid"].decoded[0]) if "objectsid" in lowered and lowered["objectsid"].decoded else None,
         object_guid=str(lowered["objectguid"].decoded[0]) if "objectguid" in lowered and lowered["objectguid"].decoded else None,
     )
@@ -194,6 +194,6 @@ def _yield_contexts(conn: Any, uri: str, root: dict, contexts: list[str],
             dn=context,
             object_classes=["namingContext"],
             attributes=attributes,
-            source=SourceRef("ldap_live", uri, ""),
+            source=SourceRef("ldap_live", uri),
             object_type="naming_context",
         )

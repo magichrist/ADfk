@@ -199,8 +199,6 @@ class TestSqliteLdap(unittest.TestCase):
         self.assertEqual(obj.attributes["objectSid"].decoded, [SID_TEXT])
         self.assertEqual(obj.attributes["objectSid"].raw, [SID_BYTES])
         self.assertTrue(obj.attributes["objectSid"].binary)
-        self.assertEqual(obj.attributes["objectSid"].digests,
-                         [hashlib.sha256(SID_BYTES).hexdigest()])
         self.assertEqual(obj.attributes["objectGUID"].decoded, [GUID_TEXT])
         self.assertEqual(obj.attributes["lastLogon"].decoded,
                          ["1601-01-01T00:00:00Z"])
@@ -341,7 +339,7 @@ class TestSqliteLdap(unittest.TestCase):
             for suffix in ("-shm", "-journal"):
                 self.assertFalse(Path(str(path) + suffix).exists(), suffix)
 
-    def test_wal_only_rows_metadata_hash_covers_wal_deterministically(self):
+    def test_wal_only_rows_extracted_deterministically(self):
         with tempfile.TemporaryDirectory() as tmp:
             staging = Path(tmp) / "staging"
             staging.mkdir()
@@ -367,20 +365,15 @@ class TestSqliteLdap(unittest.TestCase):
             finally:
                 connection.close()
 
-            main_only = hashlib.sha256(path.read_bytes()).hexdigest()
             registry = ParserRegistry()
             registry.register(SqliteLdapExtractor())
             results = [ExtractionPipeline(registry).run(path, parser_name="sqlite_ldap")
                        for _ in range(2)]
             self.assertEqual([o.dn for o in results[0].objects],
                              ["base", "walonly"])
-            self.assertNotEqual(results[0].metadata.source_sha256, main_only)
-            self.assertEqual(results[0].metadata.source_sha256,
-                             results[1].metadata.source_sha256)
-            self.assertEqual(
-                results[0].metadata.source_sha256,
-                hashlib.sha256(path.read_bytes()
-                               + Path(str(path) + "-wal").read_bytes()).hexdigest())
+            self.assertEqual(results[0].metadata.source_name, "wal.sqlite")
+            self.assertEqual([o.dn for o in results[1].objects],
+                             ["base", "walonly"])
 
     def test_uac_grouptype_int_boundaries(self):
         values = [0, 0xFFFFFFFF, -1, 2 ** 32 + 512]
@@ -545,12 +538,10 @@ class TestSqliteLdap(unittest.TestCase):
         self.assertEqual(objects[0].dn, "widgets:1")
         self.assertEqual(objects[0].attributes["colour"].decoded, ["brass"])
 
-    def test_source_ref_hash_and_path(self):
+    def test_source_ref_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = _build_synthetic_db(Path(tmp) / "dump.sqlite")
-            expected = hashlib.sha256(path.read_bytes()).hexdigest()
             obj = list(self.extractor.extract(path, {}))[0]
-        self.assertEqual(obj.source.source_sha256, expected)
         self.assertEqual(obj.source.source_path, str(path))
         self.assertEqual(obj.source.source_type, "sqlite_ldap")
 

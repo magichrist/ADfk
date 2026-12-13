@@ -197,7 +197,6 @@ class TestDnsRecordHelper(unittest.TestCase):
         self.assertEqual(record.ttl, 300)
         self.assertEqual(record.rdata, {"address": "192.0.2.1"})
         self.assertEqual(record.source_type, "ad_integrated_dns")
-        self.assertIsNotNone(re.fullmatch(r"[0-9a-f]{64}", record.raw_data_sha256))
 
     def test_malformed_values_do_not_abort(self):
         valid_a = _make_dns_record_bytes(1, bytes([192, 0, 2, 1]))
@@ -245,10 +244,6 @@ class TestAdIntegratedDns(unittest.TestCase):
                 ipaddress.IPv6Address(record.rdata["address"])
             self.assertEqual(record.source_type, "ad_integrated_dns")
             self.assertEqual(record.klass, "IN")
-            self.assertIsNotNone(
-                re.fullmatch(r"[0-9a-f]{64}", record.raw_data_sha256),
-                record.raw_data_sha256,
-            )
 
 
 if __name__ == "__main__":

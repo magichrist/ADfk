@@ -1100,7 +1100,7 @@ function semanticClass(label, val){
   if (/^(?:[0-9a-f]{0,4}:){2,}[0-9a-f]{0,4}$/i.test(s) && s.includes(":")) return "hl-ip"; // IPv6
   if (/^S-1-\d+(-\d+)*$/.test(s)) return "hl-sid";                    // Windows SID
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) return "hl-guid";
-  if (/^[0-9a-f]{32,64}$/i.test(s)) return "hl-hash";                 // MD5/SHA1/SHA256 hashes
+  if (/^[0-9a-f]{32,64}$/i.test(s)) return "hl-hash";                 // long hex hashes
   if (/(user|account|logon|subject|creator|caller|owner)/.test(k) && !/(ip|address|computer|host|domain|sid|id\b)/.test(k)) return "hl-user";
   if (/(computer|hostname|host|machine|workstation)/.test(k)) return "hl-host";
   if (/(domain|group)/.test(k)) return "hl-domain";

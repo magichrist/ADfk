@@ -37,7 +37,6 @@ import argparse
 import base64
 import csv
 import datetime as dt
-import hashlib
 import json
 import os
 import re
@@ -107,14 +106,6 @@ def log(message: str) -> None:
 def die(message: str, code: int = 2) -> "NoReturn":
     print(f"ERROR: {message}", file=sys.stderr)
     raise SystemExit(code)
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 class SnapshotError(Exception):
@@ -589,7 +580,7 @@ def write_readme(path: Path, report: Dict[str, Any], mode: str) -> None:
         "  objects.jsonl          one JSON object per AD object with decoded attributes",
         "  objects-summary.csv    DN, class, SID, account, status and source offsets",
         "  *_bofhound.log         BOFHound-ingestible object dump",
-        "  header.json            snapshot header and provenance (SHA-256 of source)",
+        "  header.json            snapshot header and provenance",
         "  properties.jsonl       attribute/property definitions from the schema",
         "  classes.jsonl          class definitions from the schema",
         "  raw-objects.jsonl      mapping tables, raw blobs and undecorated values",
@@ -633,7 +624,6 @@ def extract_one(source: Path, output_root: Path, mode: str, force: bool) -> Path
         warnings.append(f"metadata parse failed: {exc}")
         log(f"WARNING: metadata parse failed: {exc}")
 
-    hasher = hashlib.sha256(raw_bytes)
     report: Dict[str, Any] = {
         "tool": "extract-ad-snapshot.py",
         "version": VERSION,
@@ -641,7 +631,6 @@ def extract_one(source: Path, output_root: Path, mode: str, force: bool) -> Path
         "mode": mode,
         "source": str(source.resolve()),
         "source_size": len(raw_bytes),
-        "source_sha256": hasher.hexdigest(),
         "header": header,
         "counts": {
             "objects": len(objects),

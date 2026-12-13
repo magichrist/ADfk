@@ -31,12 +31,12 @@ def _result():
             "cn": AttributeValue("cn", raw=["Alice"], decoded=["Alice"]),
             "jpegPhoto": AttributeValue("jpegPhoto", raw=[b"hello"], decoded=[b"hello"], binary=True),
         },
-        source=SourceRef("adexplorer_snapshot", "Domain.dat", "hash"),
+        source=SourceRef("adexplorer_snapshot", "Domain.dat"),
         object_type="user",
         object_sid="S-1-5-21-1",
     )
     rec = DnsRecord("example.com", "dc01.example.com", "A", "IN", 3600,
-                    {"address": "192.168.10.10"}, "ad_integrated_dns", "hash")
+                    {"address": "192.168.10.10"}, "ad_integrated_dns")
     return ExtractionResult(meta, [obj], [rec], [], ExtractionStats(objects_extracted=1), [])
 
 
@@ -55,10 +55,10 @@ class TestReportHtml(unittest.TestCase):
         self.assertIn("\\u003c/script\\u003e", html)
         self.assertNotIn("__PAYLOAD__", html)
         self.assertNotIn("__DATA__", html)
-        # No raw/binary JSON blobs in the report; binaries referenced by digest.
+        # No raw/binary JSON blobs in the report; binaries referenced by byte length.
         self.assertNotIn("raw_attributes", html)
         self.assertNotIn("aGVsbG8=", html)
-        self.assertIn("binary_sha256", html)
+        self.assertIn("binary_bytes", html)
         # Compact header: info button + popover, no duplicated subtitle block.
         self.assertIn('id="infoBtn"', html)
         self.assertIn('id="infoPanel"', html)
@@ -82,7 +82,7 @@ class TestReportHtml(unittest.TestCase):
         self.assertIn("DecompressionStream", html)
         # Compact timestamps and binary placeholders.
         self.assertIn("function fmtTime", html)
-        self.assertIn("binary · sha256:", html)
+        self.assertIn('"binary_bytes":5', html)
         self.assertNotIn("<binary data", html)
         # Directory tree visualizer in the header; exports removed from it.
         self.assertIn('id="visualBtn"', html)
@@ -126,7 +126,7 @@ class TestReportHtml(unittest.TestCase):
             dn=f"CN=user{i},DC=example,DC=com",
             object_classes=["top", "user"],
             attributes={"cn": AttributeValue("cn", raw=[f"user{i}"], decoded=[f"user{i}"])},
-            source=SourceRef("adexplorer_snapshot", "Domain.dat", "hash"),
+            source=SourceRef("adexplorer_snapshot", "Domain.dat"),
             object_type="user") for i in range(6000)]
         result = ExtractionResult(meta, objs, [], [],
                                   ExtractionStats(objects_extracted=len(objs)), [])

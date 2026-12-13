@@ -1,13 +1,11 @@
 """DNS zone-file (RFC 1035 master file) parser via dnspython.
 
 Records are normalized into the shared ``DnsRecord`` model with structured
-RDATA for common types; other types keep their text form plus a SHA-256 of
-the canonical digestable wire form. Read-only: the source file is never
-modified.
+RDATA for common types; other types keep their text form. Read-only: the
+source file is never modified.
 """
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 from typing import Iterator
 
@@ -74,8 +72,7 @@ def rdata_to_dict(rd) -> dict:
                 "digest_type": _as_int(rd.digest_type),
                 "digest": digest.hex() if isinstance(digest, (bytes, bytearray))
                           else str(digest)}
-    return {"text": rd.to_text(),
-            "raw_sha256": hashlib.sha256(rd.to_digestable()).hexdigest()}
+    return {"text": rd.to_text()}
 
 
 def _absolutize(owner_token: str, current_origin: str | None) -> str:
@@ -248,5 +245,4 @@ class DnsZoneExtractor:
                     ttl=int(rdataset.ttl),
                     rdata=rdata_to_dict(rd),
                     source_type="dns_zone",
-                    raw_data_sha256=hashlib.sha256(rd.to_digestable()).hexdigest(),
                 )

@@ -1,7 +1,6 @@
-"""Provenance and hashing helpers."""
+"""Source provenance helpers (names and timestamps only; no hashing)."""
 from __future__ import annotations
 
-import hashlib
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,29 +14,6 @@ Source = Union[Path, str]
 
 def utc_now_z() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def sha256_file(path: Path) -> str:
-    """Chunked SHA-256 of *path*, folding SQLite sidecars when present.
-
-    Extraction of a SQLite database reads ``-wal``/``-journal`` rows, so
-    provenance must cover them too: fold sibling ``-wal`` then
-    ``-journal`` bytes (fixed order: main, wal, journal) into the digest
-    when those files are present. ``-shm`` is a volatile index and is
-    deliberately not folded.
-    """
-    path = Path(path)
-    digest = hashlib.sha256()
-    candidates = [path,
-                  Path(str(path) + "-wal"),
-                  Path(str(path) + "-journal")]
-    for candidate in candidates:
-        if candidate is not path and not candidate.is_file():
-            continue
-        with candidate.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
-    return digest.hexdigest()
 
 
 def sanitize_source_name(source: Source) -> str:
@@ -76,7 +52,6 @@ def new_metadata(
         collection_id=str(uuid.uuid4()),
         source_type=source_type,
         source_name=_source_name(source, is_file),
-        source_sha256=sha256_file(source) if is_file else "",
         collected_at=utc_now_z(),
         parser_name=parser_name,
         parser_version=parser_version,
@@ -89,7 +64,6 @@ def source_ref(source: Source, source_type: str, artifact_time: str | None = Non
     return SourceRef(
         source_type=source_type,
         source_name=_source_name(source, is_file),
-        source_sha256=sha256_file(source) if is_file else "",
         source_path=str(source) if is_file else None,
         artifact_time=artifact_time,
     )

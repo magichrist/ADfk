@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
@@ -113,9 +112,6 @@ def normalize_record(record: LdifRecord, ref: SourceRef) -> DirectoryObject:
             attribute.decoded.append(decode_attribute(name, value))
         attribute.raw.append(raw)
         attribute.binary = attribute.binary or isinstance(raw, bytes)
-        attribute.digests.append(
-            hashlib.sha256(raw).hexdigest() if isinstance(raw, bytes) else ""
-        )
         if name.lower() == "objectclass":
             classes.append(value)
         if name.lower() == "memberof":

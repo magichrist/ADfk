@@ -20,7 +20,6 @@ the total object count is bounded by the pipeline's 1,000,000-record cap
 """
 from __future__ import annotations
 
-import hashlib
 import shutil
 import sqlite3
 import struct
@@ -149,8 +148,6 @@ def _attribute(name: str, value) -> AttributeValue:
         raw=[value],
         decoded=[_decoded_value(name, value)],
         binary=isinstance(value, bytes),
-        digests=[hashlib.sha256(value).hexdigest()
-                 if isinstance(value, bytes) else ""],
     )
 
 
@@ -176,7 +173,6 @@ def _normalize_row(table, columns, values, rowid, ref) -> DirectoryObject:
         else:  # duplicate column name: merge, never drop a value
             existing.raw.extend(attribute.raw)
             existing.decoded.extend(attribute.decoded)
-            existing.digests.extend(attribute.digests)
             existing.binary = existing.binary or attribute.binary
         lowered_decoded.setdefault(name.lower(), attribute.decoded[0])
 
@@ -196,7 +192,6 @@ def _normalize_row(table, columns, values, rowid, ref) -> DirectoryObject:
         else:
             existing.raw.extend(table_attribute.raw)
             existing.decoded.extend(table_attribute.decoded)
-            existing.digests.extend(table_attribute.digests)
 
     return DirectoryObject(
         dn=dn,

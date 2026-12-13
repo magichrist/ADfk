@@ -29,10 +29,10 @@ class FakeExtractor:
             dn="CN=Alice,DC=example,DC=com",
             object_classes=["top", "user"],
             attributes={"cn": AttributeValue("cn", raw=["Alice"], decoded=["Alice"])},
-            source=SourceRef("fake", "fake", "hash"),
+            source=SourceRef("fake", "fake"),
         )
         yield DnsRecord("example.com", "dc01.example.com", "A", "IN", 3600,
-                        {"address": "192.168.10.10"}, "fake", "hash")
+                        {"address": "192.168.10.10"}, "fake")
 
 
 class FakeTimedExtractor:
@@ -52,7 +52,7 @@ class FakeTimedExtractor:
             dn="CN=Alice,DC=example,DC=com",
             object_classes=["top", "user"],
             attributes={"cn": AttributeValue("cn", raw=["Alice"], decoded=["Alice"])},
-            source=SourceRef("fake_timed", "input.fake", "hash",
+            source=SourceRef("fake_timed", "input.fake",
                              artifact_time="2023-09-03T17:01:21.415+00:00"),
         )
 
@@ -81,7 +81,7 @@ class RangedAttributeExtractor(FakeExtractor):
                     raw=["CN=A,DC=x"], decoded=["CN=A,DC=x"]),
                 "cn": AttributeValue("cn", raw=["Group"], decoded=["Group"]),
             },
-            source=SourceRef("fake_ranged", "fake", "hash"),
+            source=SourceRef("fake_ranged", "fake"),
         )
 
 
@@ -98,8 +98,7 @@ class TestPipeline(unittest.TestCase):
         self.assertEqual(result.stats.objects_extracted, 1)
         self.assertEqual(len(result.dns_records), 1)
         self.assertEqual(result.objects[0].attributes["cn"].decoded, ["Alice"])
-        self.assertEqual(result.metadata.source_sha256,
-                         hashlib.sha256(b"fake").hexdigest())
+        self.assertEqual(result.metadata.source_name, "input.fake")
         self.assertEqual(result.objects[0].source.collection_id,
                          result.metadata.collection_id)
 

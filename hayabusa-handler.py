@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
 import os
 import re
@@ -56,12 +55,20 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            h.update(block)
-    return h.hexdigest()
+def _files_identical(a: Path, b: Path) -> bool:
+    """True when both files have exactly the same bytes (chunked compare)."""
+    try:
+        if a.stat().st_size != b.stat().st_size:
+            return False
+        with a.open("rb") as fa, b.open("rb") as fb:
+            while True:
+                ca, cb = fa.read(1024 * 1024), fb.read(1024 * 1024)
+                if ca != cb:
+                    return False
+                if not ca:
+                    return True
+    except OSError:
+        return False
 
 
 def is_executable_file(path: Path) -> bool:
@@ -547,7 +554,7 @@ def main() -> int:
              "Hayabusa distribution directory (contains hayabusa, config/, rules/); PATH is used if omitted",
     )
     parser.add_argument("--dd", action="store_true",
-                        help="Deduplicate: skip EVTX inputs identical by SHA-256 and strip rows that are completely identical to an earlier row (every field incl. Timestamp) from generated outputs; rows differing in any way - different time, or a different rule matching the same event - are kept")
+                        help="Deduplicate: skip byte-identical EVTX inputs and strip rows that are completely identical to an earlier row (every field incl. Timestamp) from generated outputs; rows differing in any way - different time, or a different rule matching the same event - are kept")
     ns = parser.parse_args()
 
     # Split trailing Hayabusa directory from the EVTX list: argparse's greedy
@@ -577,15 +584,13 @@ def main() -> int:
 
     duplicate_inputs: list[str] = []
     if ns.dd and len(event_files) > 1:
-        seen_hash: dict[str, Path] = {}
         unique_files: list[Path] = []
         for ef in event_files:
-            h = sha256_file(ef)
-            if h in seen_hash:
+            original = next((u for u in unique_files if _files_identical(u, ef)), None)
+            if original is not None:
                 duplicate_inputs.append(ef.name)
-                print(f"[!] --dd: skipping duplicate input {ef} (identical SHA-256 to {seen_hash[h]})")
+                print(f"[!] --dd: skipping duplicate input {ef} (byte-identical to {original})")
             else:
-                seen_hash[h] = ef
                 unique_files.append(ef)
         event_files = unique_files
 
@@ -634,18 +639,15 @@ def main() -> int:
             "filename": ef.name,
             "size_bytes": st.st_size,
             "modified_utc": datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(),
-            "sha256_before": sha256_file(ef),
         })
     input_meta = {
         **input_files_meta[0],
         "files": input_files_meta,
         "file_count": len(input_files_meta),
         "total_size_bytes": sum(m["size_bytes"] for m in input_files_meta),
-        "unchanged_during_run": True,
     }
     tool_meta = {
         "binary": str(binary),
-        "binary_sha256": sha256_file(binary),
         "distribution_root": str(install_root),
         "rules_dir": str(rules_dir),
         "rules_config_dir": str(rules_config),
@@ -919,12 +921,6 @@ def main() -> int:
                     output_checks.append({"command": item["name"], "path": str(candidate), "size_bytes": candidate.stat().st_size})
                 break
 
-    for m in input_meta["files"]:
-        m["sha256_after"] = sha256_file(Path(m["path"]))
-        m["unchanged_during_run"] = m["sha256_before"] == m["sha256_after"]
-    input_meta["sha256_after"] = input_meta["files"][0]["sha256_after"]
-    input_meta["unchanged_during_run"] = all(m["unchanged_during_run"] for m in input_meta["files"])
-
     failed = [item for item in manifest if item.get("status") == "failed"]
     unsupported = [item for item in manifest if item.get("status") == "unsupported"]
     skipped_commands = [cmd for cmd in COMMANDS if not supported.get(cmd, False)]
@@ -945,18 +941,16 @@ def main() -> int:
         input_evidence = _nl.join([
             f"- File: `{input_meta['path']}`",
             f"- Size: {input_meta['size_bytes']} bytes",
-            f"- SHA-256: `{input_meta['sha256_before']}`",
-            f"- Unchanged during run: `{input_meta['unchanged_during_run']}`",
         ])
     else:
         input_evidence = _nl.join([
             f"- Files: {len(event_files)} EVTX files, {input_meta['total_size_bytes']} bytes total (processed together as one consolidated timeline)",
         ] + [
-            f"- `{m['filename']}` — {m['size_bytes']} bytes — SHA-256 `{m['sha256_before']}` — unchanged: `{m['unchanged_during_run']}`"
+            f"- `{m['filename']}` — {m['size_bytes']} bytes"
             for m in input_meta["files"]
         ])
 
-    readme = f"""# Hayabusa report\n\nGenerated: {utc_now()}\n\n## Input evidence\n\n- File: `{input_meta['path']}`\n- Size: {input_meta['size_bytes']} bytes\n- SHA-256: `{input_meta['sha256_before']}`\n- Unchanged during run: `{input_meta['unchanged_during_run']}`\n\n## Hayabusa installation\n\n- Binary: `{binary}`\n- Distribution root: `{install_root}`\n- Rules: `{rules_dir}` ({rules_count} YAML/YML rule files)\n- Rules config: `{rules_config}`\n- Runtime config copy: `{workspace / 'config'}`\n\n## Key outputs\n\n- `timeline/{selected_profile}.jsonl`: primary Hayabusa timeline ({selected_profile} profile), with rule metadata and EventData/UserData fields where the all-field profile is available.\n- `timeline/unmapped-all-field-info.jsonl`: alternate timeline with field-data mapping disabled.\n- `timeline/super-verbose.jsonl`: supplementary rule/provider metadata view.\n- `timeline/recovered-slack-records.jsonl`: separate slack-space record recovery pass; may contain duplicates or incomplete records.\n- `timeline/analysis-summary.html`: Hayabusa HTML summary (when supported).\n- `search/all-events.jsonl`: broad `.*` regex search over events, not just detection hits.\n- `search/all-events-with-slack-recovery.jsonl`: broad search including carved records.\n- `metrics/`: log, Event ID, computer, slack-recovery variants where supported, and checksum diagnostic summaries.\n- `summaries/`: successful/failed logon summaries, including a separate recovery pass when supported.\n- `extracted/`: Base64 strings decoded from the event fields specifically supported by Hayabusa, plus a separate slack-recovery pass where supported.\n- `pivots/`: pivot keyword lists (users, IPs, processes, etc., depending on the configured pivot fields).\n- `aux/rule-files.txt`: inventory of rule-file paths used for this run.\n- `help/`: version, top-level help, command help and output profiles.\n- `logs/`: combined stdout/stderr for every executed command.\n- `manifest.json`: command arguments, exit codes, timings and output inventory.\n\n## Extraction scope and limits\n\nThis is the broadest practical report generated by the detected Hayabusa build. The main timeline runs with no Event ID, time, computer or channel narrowing; enables all rules across channel filters; includes deprecated, noisy and unsupported rules when the build supports those switches; and sets the minimum level to informational. The `-a` and `-A` options have different meanings: `-a` scans EVTX files regardless of the loaded rules' channel filter, while `-A` loads rules regardless of channels.\n\nHayabusa's `all-field-info-verbose` profile exports all fields from the EVTX `EventData` and `UserData` sections with original field names. It is not a byte-for-byte XML export of every EVTX node. In particular, `Event/RenderingInfo/Message` is not included in the built-in profiles by default. Hayabusa documents `%RenderedMessage%` as an optional alias for WEC-forwarded logs. For raw XML fidelity or recovery beyond Hayabusa's timeline representation, supplement this report with `evtx_dump` or `libevtx`.\n\n`extract-base64` is intentionally limited to the event types/fields supported by Hayabusa (Security 4688 command line, Sysmon 1 command lines, System 7045 image path, and PowerShell Operational 4103/4104). It does not decode every arbitrary Base64-looking value in every event.\n\nSlack-space carving (`-x`) is heuristic. Recovered entries may be partial, stale, duplicated, or malformed; they are kept separate from the primary timeline. Checksum validation is a diagnostic pass only and must not replace the normal extraction.\n\nNo tool can extract events that were never logged or are no longer recoverable. Detection results depend on rules and available telemetry; a missing alert is not proof that no suspicious activity occurred. Review command logs for parser errors and non-zero exit codes.\n\n## Run summary\n\n- Runtime: {total_seconds} seconds\n- Failed commands: {len(failed)}\n- Unsupported commands: {len(skipped_commands)}\n- Output checks: {len(output_checks)}\n\n"""
+    readme = f"""# Hayabusa report\n\nGenerated: {utc_now()}\n\n## Input evidence\n\n- File: `{input_meta['path']}`\n- Size: {input_meta['size_bytes']} bytes\n\n## Hayabusa installation\n\n- Binary: `{binary}`\n- Distribution root: `{install_root}`\n- Rules: `{rules_dir}` ({rules_count} YAML/YML rule files)\n- Rules config: `{rules_config}`\n- Runtime config copy: `{workspace / 'config'}`\n\n## Key outputs\n\n- `timeline/{selected_profile}.jsonl`: primary Hayabusa timeline ({selected_profile} profile), with rule metadata and EventData/UserData fields where the all-field profile is available.\n- `timeline/unmapped-all-field-info.jsonl`: alternate timeline with field-data mapping disabled.\n- `timeline/super-verbose.jsonl`: supplementary rule/provider metadata view.\n- `timeline/recovered-slack-records.jsonl`: separate slack-space record recovery pass; may contain duplicates or incomplete records.\n- `timeline/analysis-summary.html`: Hayabusa HTML summary (when supported).\n- `search/all-events.jsonl`: broad `.*` regex search over events, not just detection hits.\n- `search/all-events-with-slack-recovery.jsonl`: broad search including carved records.\n- `metrics/`: log, Event ID, computer, slack-recovery variants where supported, and checksum diagnostic summaries.\n- `summaries/`: successful/failed logon summaries, including a separate recovery pass when supported.\n- `extracted/`: Base64 strings decoded from the event fields specifically supported by Hayabusa, plus a separate slack-recovery pass where supported.\n- `pivots/`: pivot keyword lists (users, IPs, processes, etc., depending on the configured pivot fields).\n- `aux/rule-files.txt`: inventory of rule-file paths used for this run.\n- `help/`: version, top-level help, command help and output profiles.\n- `logs/`: combined stdout/stderr for every executed command.\n- `manifest.json`: command arguments, exit codes, timings and output inventory.\n\n## Extraction scope and limits\n\nThis is the broadest practical report generated by the detected Hayabusa build. The main timeline runs with no Event ID, time, computer or channel narrowing; enables all rules across channel filters; includes deprecated, noisy and unsupported rules when the build supports those switches; and sets the minimum level to informational. The `-a` and `-A` options have different meanings: `-a` scans EVTX files regardless of the loaded rules' channel filter, while `-A` loads rules regardless of channels.\n\nHayabusa's `all-field-info-verbose` profile exports all fields from the EVTX `EventData` and `UserData` sections with original field names. It is not a byte-for-byte XML export of every EVTX node. In particular, `Event/RenderingInfo/Message` is not included in the built-in profiles by default. Hayabusa documents `%RenderedMessage%` as an optional alias for WEC-forwarded logs. For raw XML fidelity or recovery beyond Hayabusa's timeline representation, supplement this report with `evtx_dump` or `libevtx`.\n\n`extract-base64` is intentionally limited to the event types/fields supported by Hayabusa (Security 4688 command line, Sysmon 1 command lines, System 7045 image path, and PowerShell Operational 4103/4104). It does not decode every arbitrary Base64-looking value in every event.\n\nSlack-space carving (`-x`) is heuristic. Recovered entries may be partial, stale, duplicated, or malformed; they are kept separate from the primary timeline. Checksum validation is a diagnostic pass only and must not replace the normal extraction.\n\nNo tool can extract events that were never logged or are no longer recoverable. Detection results depend on rules and available telemetry; a missing alert is not proof that no suspicious activity occurred. Review command logs for parser errors and non-zero exit codes.\n\n## Run summary\n\n- Runtime: {total_seconds} seconds\n- Failed commands: {len(failed)}\n- Unsupported commands: {len(skipped_commands)}\n- Output checks: {len(output_checks)}\n\n"""
     if search_info.get("status") == "ok":
         readme = readme.replace(
             "- `manifest.json`",
@@ -967,8 +961,6 @@ def main() -> int:
         _old_block = _nl.join([
             f"- File: `{input_meta['path']}`",
             f"- Size: {input_meta['size_bytes']} bytes",
-            f"- SHA-256: `{input_meta['sha256_before']}`",
-            f"- Unchanged during run: `{input_meta['unchanged_during_run']}`",
         ])
         readme = readme.replace(_old_block, input_evidence, 1)
     if ns.dd:

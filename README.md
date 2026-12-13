@@ -3,7 +3,7 @@
 > **Drop in any AD / LDAP / DNS file → get normalized JSON + an interactive HTML report.**
 > No type to name. Fully offline. Sources never modified.
 
-🔍 Auto-detects the format from file contents · 🔒 Read-only · 🌐 100% offline · 📄 Every run records the source SHA-256
+🔍 Auto-detects the format from file contents · 🔒 Read-only · 🌐 100% offline · 📄 Clean JSON + interactive HTML
 
 ## 🚀 Quick start
 

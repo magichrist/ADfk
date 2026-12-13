@@ -87,7 +87,7 @@ class TestDnsZoneCliAcceptance(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         result = json.loads(stdout)
         self.assertEqual(result["format_id"], "dns_zone")
-        self.assertTrue(result["sha256"])
+        self.assertNotIn("sha256", result)
 
 
 class TestSampleUsersLdifAcceptance(unittest.TestCase):
@@ -149,10 +149,7 @@ class TestAdExplorerCliAcceptance(unittest.TestCase):
             report = json.loads((out / "collection.json").read_text())
         self.assertEqual(report["metadata"]["source_type"], "adexplorer_snapshot")
         self.assertEqual(report["metadata"]["parser_name"], "adexplorer_snapshot")
-        self.assertEqual(
-            report["metadata"]["source_sha256"],
-            hashlib.sha256(SNAPSHOT.read_bytes()).hexdigest(),
-        )
+        self.assertEqual(report["metadata"]["source_name"], "Domain.dat")
         self.assertEqual(report["stats"]["objects_discovered"], 3624)
         self.assertEqual(report["stats"]["objects_extracted"], 3624)
         self.assertEqual(report["stats"]["parsing_failures"], 0)
@@ -163,8 +160,8 @@ class TestAdExplorerCliAcceptance(unittest.TestCase):
         self.assertIn("schema_attribute", object_types)
         self.assertGreater(report["stats"]["unknown_attributes"], 0)
         self.assertEqual(
-            report["objects"][0]["source"]["source_sha256"],
-            report["metadata"]["source_sha256"],
+            report["objects"][0]["source"]["source_name"],
+            report["metadata"]["source_name"],
         )
         # Pipeline must preserve the adapter's artifact_time (not drop it
         # when the CLI passes no --artifact-time/options value).

@@ -106,6 +106,21 @@ def _handler_key(handler, row):
     return handler._dedup_event_key(row)
 
 
+class TestFilesIdentical(unittest.TestCase):
+    def test_byte_identical_detection(self):
+        handler = _handler()
+        with tempfile.TemporaryDirectory() as tmp:
+            a = Path(tmp) / "a.evtx"
+            b = Path(tmp) / "b.evtx"
+            c = Path(tmp) / "c.evtx"
+            a.write_bytes(b"same-bytes")
+            b.write_bytes(b"same-bytes")
+            c.write_bytes(b"diff-bytes")
+            self.assertTrue(handler._files_identical(a, b))
+            self.assertFalse(handler._files_identical(a, c))
+            self.assertFalse(handler._files_identical(a, Path(tmp) / "missing"))
+
+
 class TestCollectRecordsDedup(unittest.TestCase):
     def test_collect_records_collapses_copies_across_files_to_one(self):
         search = _load("hayabusa_search_under_test", SEARCH)

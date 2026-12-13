@@ -55,7 +55,6 @@ class TestDnsRecordHeader(unittest.TestCase):
         self.assertEqual(rec.flags, 0x1234)
         self.assertEqual(rec.serial, 42)
         self.assertEqual(rec.timestamp, 99)
-        self.assertEqual(rec.raw_sha256, hashlib.sha256(raw).hexdigest())
 
     def test_type_names(self):
         for code, name in [(1, "A"), (2, "NS"), (5, "CNAME"), (6, "SOA"),
@@ -149,9 +148,7 @@ class TestDnsRecordRdata(unittest.TestCase):
         self.assertEqual(rec.type_code, 65280)
         self.assertEqual(rec.rdata, {
             "raw_base64": base64.b64encode(payload).decode("ascii"),
-            "raw_sha256": hashlib.sha256(payload).hexdigest(),
         })
-        self.assertEqual(rec.raw_sha256, hashlib.sha256(raw).hexdigest())
 
     def test_named_but_unhandled_type_preserved_raw(self):
         # DS (43) is named in TYPE_NAMES but intentionally falls through to
@@ -162,11 +159,10 @@ class TestDnsRecordRdata(unittest.TestCase):
         self.assertEqual(rec.rdata["raw_base64"],
                          base64.b64encode(payload).decode("ascii"))
 
-    def test_bytes_beyond_datalength_ignored_for_rdata_but_hashed(self):
+    def test_bytes_beyond_datalength_ignored_for_rdata(self):
         raw = make_record(1, b"\xc0\x00\x02\x01") + b"EXTRA"
         rec = decode_dns_record(raw)
         self.assertEqual(rec.rdata, {"address": "192.0.2.1"})
-        self.assertEqual(rec.raw_sha256, hashlib.sha256(raw).hexdigest())
 
 
 class TestDecodeDnsName(unittest.TestCase):

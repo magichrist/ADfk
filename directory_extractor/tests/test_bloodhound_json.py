@@ -319,12 +319,10 @@ class TestBloodHoundJson(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(self.extractor.extract(broken, {}))
 
-    def test_source_ref_hash(self):
+    def test_source_ref_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = write_collection(tmp, "users.json", "users", [user_item()])
             obj = list(self.extractor.extract(path, {}))[0]
-            expected = hashlib.sha256(path.read_bytes()).hexdigest()
-        self.assertEqual(obj.source.source_sha256, expected)
         self.assertEqual(obj.source.source_path, str(path))
 
     @unittest.skipUnless(list(CORPUS_DIR.glob("*_users.json")),

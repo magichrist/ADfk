@@ -11,7 +11,6 @@ from pathlib import Path
 
 from directory_extractor.core.detection import detect_source
 from directory_extractor.core.exporters import export
-from directory_extractor.core.metadata import sha256_file
 from directory_extractor.core.report_html import write_report_html, write_report_html_from_dir
 from directory_extractor.core.pipeline import ExtractionError, ExtractionPipeline
 from directory_extractor.core.registry import ParserRegistry
@@ -443,7 +442,6 @@ def main(argv: list[str] | None = None) -> int:
         source = Path(args.source)
         result = detect_source(source).to_dict()
         result["size"] = source.stat().st_size if source.is_file() else None
-        result["sha256"] = sha256_file(source) if source.is_file() else None
         print(json.dumps(result, indent=2))
         return 0
 

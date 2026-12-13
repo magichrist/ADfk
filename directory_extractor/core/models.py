@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Union
@@ -11,10 +10,9 @@ Source = Union[Path, str]
 
 
 def _json_safe(value: Any) -> Any:
-    """Make decoded values JSON-serializable; undecodable bytes become base64+digest."""
+    """Make decoded values JSON-serializable; undecodable bytes become base64."""
     if isinstance(value, bytes):
-        return {"base64": base64.b64encode(value).decode("ascii"),
-                "sha256": hashlib.sha256(value).hexdigest()}
+        return {"base64": base64.b64encode(value).decode("ascii")}
     if isinstance(value, list):
         return [_json_safe(item) for item in value]
     if isinstance(value, dict):
@@ -28,7 +26,6 @@ def _json_safe(value: Any) -> Any:
 class SourceRef:
     source_type: str
     source_name: str
-    source_sha256: str
     source_path: str | None = None
     artifact_time: str | None = None
     collection_id: str | None = None
@@ -38,7 +35,6 @@ class SourceRef:
             "collection_id": self.collection_id,
             "source_type": self.source_type,
             "source_name": self.source_name,
-            "source_sha256": self.source_sha256,
             "source_path": self.source_path,
             "artifact_time": self.artifact_time,
         }
@@ -49,7 +45,6 @@ class CollectionMetadata:
     collection_id: str
     source_type: str
     source_name: str
-    source_sha256: str
     collected_at: str
     parser_name: str
     parser_version: str
@@ -61,7 +56,6 @@ class CollectionMetadata:
             "collection_id": self.collection_id,
             "source_type": self.source_type,
             "source_name": self.source_name,
-            "source_sha256": self.source_sha256,
             "collected_at": self.collected_at,
             "artifact_time": self.artifact_time,
             "parser_name": self.parser_name,
@@ -77,7 +71,6 @@ class AttributeValue:
     raw: list[bytes | str] = field(default_factory=list)
     decoded: list[Any] = field(default_factory=list)
     binary: bool = False
-    digests: list[str] = field(default_factory=list)
 
     @property
     def key(self) -> str:
@@ -114,12 +107,10 @@ class DirectoryObject:
         for key, value in self.attributes.items():
             decoded[key] = _json_safe(list(value.decoded))
             encoded: list[Any] = []
-            for index, item in enumerate(value.raw):
+            for item in value.raw:
                 if isinstance(item, bytes):
                     encoded.append({
                         "base64": base64.b64encode(item).decode("ascii"),
-                        "sha256": value.digests[index] if index < len(value.digests)
-                                  else hashlib.sha256(item).hexdigest(),
                     })
                 elif isinstance(item, str):
                     encoded.append({"text": item})
@@ -149,7 +140,6 @@ class DnsRecord:
     ttl: int
     rdata: dict[str, Any]
     source_type: str
-    raw_data_sha256: str
     timestamp: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -157,7 +147,6 @@ class DnsRecord:
             "zone": self.zone, "owner": self.owner, "type": self.type,
             "class": self.klass, "ttl": self.ttl, "rdata": _json_safe(dict(self.rdata)),
             "source_type": self.source_type,
-            "raw_data_sha256": self.raw_data_sha256,
             "timestamp": self.timestamp,
         }
 
@@ -176,7 +165,6 @@ class EventRecord:
     record_id: int | str | None = None
     data: dict[str, Any] = field(default_factory=dict)
     source: SourceRef | None = None
-    raw_xml_sha256: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -192,7 +180,6 @@ class EventRecord:
             "record_id": self.record_id,
             "data": _json_safe(dict(self.data)),
             "source": self.source.to_dict() if self.source is not None else None,
-            "raw_xml_sha256": self.raw_xml_sha256,
         }
 
 

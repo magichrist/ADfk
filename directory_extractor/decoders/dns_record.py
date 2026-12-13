@@ -12,7 +12,6 @@ Plain label sequences are also accepted.
 from __future__ import annotations
 
 import base64
-import hashlib
 import ipaddress
 import struct
 from dataclasses import dataclass
@@ -50,7 +49,6 @@ class DecodedRecord:
     rank: int
     version: int
     rdata: dict[str, Any]
-    raw_sha256: str
 
 
 def _parse_labels(data: bytes, offset: int) -> tuple[list[str], int]:
@@ -156,8 +154,7 @@ def _decode_rdata(type_code: int, data: bytes) -> dict[str, Any]:
                 strings.append(raw_string.decode("latin-1"))
             pos += length
         return {"strings": strings}
-    return {"raw_base64": base64.b64encode(data).decode("ascii"),
-            "raw_sha256": hashlib.sha256(data).hexdigest()}
+    return {"raw_base64": base64.b64encode(data).decode("ascii")}
 
 
 def decode_dns_record(raw: bytes) -> DecodedRecord:
@@ -182,5 +179,4 @@ def decode_dns_record(raw: bytes) -> DecodedRecord:
         rank=rank,
         version=version,
         rdata=_decode_rdata(type_code, data),
-        raw_sha256=hashlib.sha256(raw).hexdigest(),
     )

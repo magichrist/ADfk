@@ -7,7 +7,6 @@ modified.
 """
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 from pathlib import Path
 from typing import Iterator
@@ -284,7 +283,6 @@ def _dns_records_from_values(dn: str, raw_values) -> Iterator[DnsRecord]:
             ttl=decoded.ttl,
             rdata=decoded.rdata,
             source_type="ad_integrated_dns",
-            raw_data_sha256=decoded.raw_sha256,
         )
 
 
@@ -335,10 +333,6 @@ class AdExplorerExtractor:
                     raw=raw_values,
                     decoded=list(decoded_values),
                     binary=any(isinstance(v, bytes) for v in raw_values),
-                    digests=[
-                        hashlib.sha256(v).hexdigest() if isinstance(v, bytes) else ""
-                        for v in raw_values
-                    ],
                 )
 
             dn = _first_text(decoded_attrs, "distinguishedname") or ""

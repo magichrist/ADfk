@@ -2,6 +2,8 @@ import base64
 import gzip
 import importlib.util
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -56,6 +58,63 @@ class TestHayabusaSearchHtml(unittest.TestCase):
             gzip.decompress(base64.b64decode(payload[5:])).decode("utf-8"))
         self.assertEqual(len(decoded), 6000)
         self.assertEqual(decoded[0]["RuleTitle"], "Rule 0")
+
+
+def _extract_js_function(source: str, name: str) -> str:
+    start = source.index(f"function {name}(")
+    braces = 0
+    for i in range(start, len(source)):
+        ch = source[i]
+        if ch == "{":
+            braces += 1
+        elif ch == "}":
+            braces -= 1
+            if braces == 0:
+                return source[start:i + 1]
+    raise AssertionError(f"unterminated function {name}")
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available for JS chip test")
+class TestNoDuplicateEventIdChip(unittest.TestCase):
+    """Known Event IDs show their meaning in the eid-info line only;
+    the meta-chip strip must not repeat it. Unknown IDs keep the chip."""
+
+    def test_event_id_chip_omitted_when_meaning_known(self):
+        fn = _extract_js_function(SCRIPT.read_text(encoding="utf-8"),
+                                   "flattenFields")
+        known = _record(7045)
+        known["EventID"] = 7045
+        unknown = _record(7)
+        unknown["EventID"] = 999999
+        harness = (
+            'const EVENT_INFO = {"7045": "A service was installed in the system"};\n'
+            'const dupGroups = new Map();\n'
+            'const esc = (s) => String(s);\n'
+            'const fmtTs = (s) => String(s);\n'
+            'const levelDot = () => "";\n'
+            'const levelBadge = (s) => String(s);\n'
+            'const semanticClass = () => "";\n'
+            + fn + "\n"
+            f"const known = {json.dumps(known)};\n"
+            f"const unknown = {json.dumps(unknown)};\n"
+            "console.log(JSON.stringify({"
+            "knownChips: flattenFields(known).chips,"
+            " unknownChips: flattenFields(unknown).chips}));\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            js = Path(tmp) / "chips.js"
+            js.write_text(harness, encoding="utf-8")
+            proc = subprocess.run(["node", str(js)], capture_output=True,
+                                  text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        chips = json.loads(proc.stdout)
+        # Meaning known -> eid-info line carries it; no Event ID chip.
+        self.assertNotIn(">Event ID<", chips["knownChips"])
+        self.assertNotIn("7045 — A service was installed",
+                         chips["knownChips"])
+        # Meaning unknown -> bare Event ID chip is the only display.
+        self.assertIn(">Event ID<", chips["unknownChips"])
+        self.assertIn("999999", chips["unknownChips"])
 
 
 if __name__ == "__main__":

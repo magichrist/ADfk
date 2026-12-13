@@ -1125,9 +1125,11 @@ function flattenFields(rec){
   chip("Channel", rec.Channel);
   const eidVal = rec.EventID !== undefined ? rec.EventID : rec["Event ID"];
   const eidMeaning = eidVal !== undefined && eidVal !== null && eidVal !== "" ? (EVENT_INFO[String(eidVal)] || "") : "";
-  if (eidMeaning){
-    chips.push(`<span class="meta-chip"><span class="k">Event ID</span><span class="v">${esc(eidVal)} — ${esc(eidMeaning)}</span></span>`);
-  } else {
+  // With a known meaning, renderDetail already shows it in the eid-info
+  // line ("Event 7045 — A service was installed"); an Event ID meta-chip
+  // would repeat the same text. Only chip the bare id when there is no
+  // meaning (and therefore no eid-info line).
+  if (!eidMeaning){
     chip("Event ID", eidVal);
   }
   chip("Record ID", rec.RecordID !== undefined ? rec.RecordID : rec["Record ID"]);

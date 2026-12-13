@@ -1,0 +1,8 @@
+dn: CN=Bob,OU=IT,DC=example,DC=com
+objectClass: top
+objectClass: person
+description: This value is very long and therefore 
+ continues on the next line
+member: CN=One,DC=example,DC=com
+member: CN=Two,DC=example,DC=com
+cn;lang-en: Bob

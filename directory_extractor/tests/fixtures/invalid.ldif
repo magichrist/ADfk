@@ -1,0 +1,5 @@
+this is not ldif
+dn: CN=Broken
+objectClass: top
+dn: no-equals-here
+objectClass: top

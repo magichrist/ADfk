@@ -1,0 +1,8 @@
+dn: CN=Svc,OU=Accounts,DC=example,DC=com
+objectClass: top
+objectClass: user
+sAMAccountName: svc
+objectSid:: AQEAAAAAAAUTAAAA
+objectGUID:: AAECAwQFBgcICQoLDA0ODw==
+userAccountControl:: AgAAAA==
+jpegPhoto:: /9j/4AAQSkZJRgA=

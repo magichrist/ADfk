@@ -1,0 +1,8 @@
+dn: CN=Alice,OU=Engineering,DC=example,DC=com
+objectClass: top
+objectClass: person
+objectClass: user
+cn: Alice
+sn: Smith
+sAMAccountName: alice
+mail: alice@example.com

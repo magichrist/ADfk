@@ -1,0 +1,110 @@
+version: 1
+
+dn: dc=example,dc=com
+objectClass: top
+objectClass: domain
+dc: example
+
+dn: ou=people,dc=example,dc=com
+objectClass: organizationalUnit
+ou: people
+
+dn: uid=tammy.smith,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: tammy.smith
+cn: Tammy Smith
+givenName: Tammy
+sn: Smith
+mail: tammy.smith1@example.net
+telephoneNumber: +1-341-555-0123
+title: Doctor, general practice
+
+dn: uid=chad.price,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: chad.price
+cn: Chad Price
+givenName: Chad
+sn: Price
+mail: chad.price2@test.example
+telephoneNumber: +1-916-555-0105
+title: Accountant, chartered certified
+
+dn: uid=kirk.sanchez,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: kirk.sanchez
+cn: Kirk Sanchez
+givenName: Kirk
+sn: Sanchez
+mail: kirk.sanchez3@example.org
+telephoneNumber: +1-443-555-0106
+title: Set designer
+
+dn: uid=marie.johnson,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: marie.johnson
+cn: Marie Johnson
+givenName: Marie
+sn: Johnson
+mail: marie.johnson4@example.com
+telephoneNumber: +1-498-555-0126
+title: Water quality scientist
+
+dn: uid=susan.velasquez,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: susan.velasquez
+cn: Susan Velasquez
+givenName: Susan
+sn: Velasquez
+mail: susan.velasquez5@example.net
+telephoneNumber: +1-549-555-0105
+title: Clinical scientist, histocompatibility and immunogenetics
+
+dn: uid=christopher.schultz,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: christopher.schultz
+cn: Christopher Schultz
+givenName: Christopher
+sn: Schultz
+mail: christopher.schultz6@example.com
+telephoneNumber: +1-442-555-0154
+title: Publishing copy
+
+dn: uid=andrew.griffin,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: andrew.griffin
+cn: Andrew Griffin
+givenName: Andrew
+sn: Griffin
+mail: andrew.griffin7@example.net
+telephoneNumber: +1-208-555-0110
+title: Clothing/textile technologist
+
+dn: uid=anne.cruz,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: anne.cruz
+cn: Anne Cruz
+givenName: Anne
+sn: Cruz
+mail: anne.cruz8@mail.example.com
+telephoneNumber: +1-270-555-0150
+title: Engineer, maintenance
+
+dn: uid=darrell.sanchez,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: darrell.sanchez
+cn: Darrell Sanchez
+givenName: Darrell
+sn: Sanchez
+mail: darrell.sanchez9@example.com
+telephoneNumber: +1-255-555-0134
+title: Commercial/residential surveyor
+
+dn: uid=jane.compton,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: jane.compton
+cn: Jane Compton
+givenName: Jane
+sn: Compton
+mail: jane.compton10@mail.example.com
+telephoneNumber: +1-442-555-0120
+title: Records manager

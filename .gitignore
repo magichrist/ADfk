@@ -1,0 +1,71 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# --- Virtual environments ---
+# `.venv` (no trailing slash) also matches a symlink to an out-of-tree venv,
+# which a plain `.venv/` directory pattern would miss.
+/.venv/
+.venv
+venv/
+env/
+ENV/
+__pypackages__/
+
+# --- Tooling / caches ---
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.hypothesis/
+.coverage
+coverage.xml
+htmlcov/
+
+# --- Editors / OS ---
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# --- Secrets (e.g. LDAP_BIND_PASSWORD; never commit credentials) ---
+.env
+.env.*
+!.env.example
+
+# --- Local example corpus (see README: git-ignored, not tracked) ---
+# AD/AD Explorer snapshots, EVTX logs, BloodHound JSON, SQLite LDAP dumps
+# and SYSVOL trees. Small test copies live in
+# directory_extractor/tests/fixtures/ and are unaffected by this rule.
+File/
+
+# --- Vendored Hayabusa distribution (optional, ~39 MB, platform-specific) ---
+# Downloaded, not tracked: EVTX parsing delegates to hayabusa-handler.py,
+# which needs this external engine. Get the latest release zip from
+# https://github.com/Yamato-Security/hayabusa/releases/latest
+# and unzip it here intact (hayabusa + config/ + rules/) as hayabusa-4/
+# (a versioned hayabusa-4*/ folder straight from the zip is also accepted).
+# Without it, dex prints these setup instructions and exits on EVTX files;
+# a `hayabusa` binary on PATH (with config/+rules/) also works.
+# To vendor it in git instead, delete the hayabusa-4*/ line below.
+hayabusa-4*/
+
+# --- Generated output (dex/hayabusa-handler runs) ---
+out/
+report/
+# dex one-shot defaults write these to the CWD when no output dir is given:
+/collection.json
+/collection.jsonl
+/collection.report.json
+/collection.csv
+/report.html

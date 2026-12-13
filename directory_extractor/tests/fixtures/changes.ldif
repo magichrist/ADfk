@@ -1,0 +1,6 @@
+dn: CN=Changed,DC=example,DC=com
+changetype: modify
+replace: mail
+mail: new@example.com
+add: description
+description: added

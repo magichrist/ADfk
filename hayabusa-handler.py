@@ -410,17 +410,21 @@ def ensure_not_deleted_by_report(path: Path, report: Path, label: str) -> None:
 
 
 def _dedup_event_key(rec: Any) -> tuple:
+    """Identity key for --dd deduplication.
+
+    A row is a duplicate only if it is *completely identical* to an
+    earlier row - every field, Timestamp included. Rows that merely
+    describe the same event are NOT duplicates and must be kept: two
+    different rules can match one event (rows differ in RuleTitle /
+    Level / RuleFile / RuleID), and the same event content can recur at
+    a different time / RecordID. Keying on (Timestamp, EventID,
+    RecordID, Computer, Channel) alone wrongly collapsed those distinct
+    detections (and a key without Timestamp would wrongly collapse
+    distinct occurrences), so the key is the full row.
+    """
     if not isinstance(rec, dict):
         return ("raw", json.dumps(rec, sort_keys=True, default=str))
-    ts = rec.get("Timestamp", "")
-    eid = rec.get("EventID", rec.get("Event ID", ""))
-    rid = rec.get("RecordID", rec.get("Record ID", ""))
-    if ts and rid not in ("", None):
-        return ("e", str(ts), str(eid), str(rid),
-                str(rec.get("Computer") or rec.get("Hostname") or ""),
-                str(rec.get("Channel") or ""))
-    body = {k: v for k, v in rec.items() if k != "EvtxFile"}
-    return ("f", json.dumps(body, sort_keys=True, default=str))
+    return ("f", json.dumps(rec, sort_keys=True, default=str))
 
 
 def _deduplicate_jsonl(path: Path) -> int:
@@ -543,7 +547,7 @@ def main() -> int:
              "Hayabusa distribution directory (contains hayabusa, config/, rules/); PATH is used if omitted",
     )
     parser.add_argument("--dd", action="store_true",
-                        help="Deduplicate: skip EVTX inputs identical by SHA-256 and strip duplicate rows from generated outputs, so the report folder contains no duplicates to begin with")
+                        help="Deduplicate: skip EVTX inputs identical by SHA-256 and strip rows that are completely identical to an earlier row (every field incl. Timestamp) from generated outputs; rows differing in any way - different time, or a different rule matching the same event - are kept")
     ns = parser.parse_args()
 
     # Split trailing Hayabusa directory from the EVTX list: argparse's greedy

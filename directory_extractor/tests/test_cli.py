@@ -1,12 +1,23 @@
 import hashlib
 import io
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
-from directory_extractor.cli import _evtx_invocation, _parser, main
+from directory_extractor.cli import (
+    HAYABUSA_RELEASES_URL,
+    _evtx_invocation,
+    _find_bundled_hayabusa,
+    _hayabusa_missing_message,
+    _parser,
+    main,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "folded.ldif"
 ZONE_FIXTURE = Path(__file__).parent / "fixtures" / "example.zone"
@@ -82,6 +93,75 @@ class TestCli(unittest.TestCase):
         self.assertIn("no-op", help_text)
         self.assertIn("--validation", help_text)
         self.assertIn("--stream", help_text)
+
+    def test_find_bundled_hayabusa_accepts_versioned_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertIsNone(_find_bundled_hayabusa(root))
+            versioned = root / "hayabusa-4.5.2-mac-aarch64"
+            versioned.mkdir()
+            self.assertIsNone(_find_bundled_hayabusa(root))
+            (versioned / "hayabusa").write_bytes(b"")
+            self.assertEqual(_find_bundled_hayabusa(root), versioned)
+            canonical = root / "hayabusa-4"
+            canonical.mkdir()
+            (canonical / "hayabusa").write_bytes(b"")
+            self.assertEqual(_find_bundled_hayabusa(root), canonical)
+
+    def test_hayabusa_missing_message_instructs_download(self):
+        message = _hayabusa_missing_message(Path("/repo"))
+        self.assertIn(HAYABUSA_RELEASES_URL, message)
+        self.assertIn("hayabusa-4", message)
+        self.assertIn("config/", message)
+        self.assertIn("rules/", message)
+        self.assertIn("Unzip", message)
+        self.assertIn("Re-run the same command", message)
+        self.assertIn("Nothing was parsed", message)
+
+    def test_evtx_run_without_hayabusa_prints_setup_and_parses_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            evtx = base / "sample.evtx"
+            evtx.write_bytes(b"ElfFile\x00" + b"\x00" * 64)
+            out = base / "out"
+            err = io.StringIO()
+            with patch("directory_extractor.cli._find_bundled_hayabusa",
+                       return_value=None), \
+                    patch("directory_extractor.cli.shutil.which",
+                          return_value=None), \
+                    redirect_stderr(err):
+                code = main(["evtx", str(evtx), str(out)])
+            self.assertEqual(code, 2)
+            text = err.getvalue()
+            self.assertIn(HAYABUSA_RELEASES_URL, text)
+            self.assertIn("hayabusa-4", text)
+            self.assertIn("config/", text)
+            self.assertIn("rules/", text)
+            self.assertIn("Nothing was parsed", text)
+            self.assertNotIn("Traceback", text)
+            self.assertFalse(out.exists())
+
+    def test_hayabusa_handler_without_hayabusa_prints_setup(self):
+        handler = Path(__file__).resolve().parents[2] / "hayabusa-handler.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            evtx = base / "sample.evtx"
+            evtx.write_bytes(b"ElfFile\x00" + b"\x00" * 64)
+            empty_bin = base / "empty-bin"
+            empty_bin.mkdir()
+            env = dict(os.environ, PATH=str(empty_bin))
+            proc = subprocess.run(
+                [sys.executable, str(handler), str(evtx)],
+                cwd=str(base), env=env, capture_output=True, text=True,
+                timeout=60,
+            )
+            self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+            self.assertIn(HAYABUSA_RELEASES_URL, proc.stderr)
+            self.assertIn("Unzip", proc.stderr)
+            self.assertIn("config/", proc.stderr)
+            self.assertIn("rules/", proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+            self.assertFalse((base / "report").exists())
 
     def test_collect_ldap_rejects_password_argument(self):
         code = main(["collect", "ldap", "--uri", "ldap://dc01.example.com",

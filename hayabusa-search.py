@@ -216,6 +216,33 @@ def enrich_missing_timestamps(records: list[dict[str, Any]]) -> list[dict[str, A
     return records
 
 
+def _exact_row_key(rec: dict[str, Any]) -> str:
+    body = {k: v for k, v in rec.items()
+            if k not in ("_source_file", "_source_path", "_dup")}
+    return json.dumps(body, sort_keys=True, default=str)
+
+
+def deduplicate_exact_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep the first of each completely identical row; drop the rest.
+
+    A duplicate is a row identical in every field (Timestamp included):
+    n identical copies collapse to exactly one (n-1 removed). Rows that
+    differ in any way - different time/RecordID, or a different rule
+    matching the same event - are distinct records and are all kept.
+    Only the private source provenance (_source_file/_source_path),
+    which says which output file a copy came from, is ignored.
+    """
+    seen: set[str] = set()
+    unique: list[dict[str, Any]] = []
+    for rec in records:
+        key = _exact_row_key(rec)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(rec)
+    return unique
+
+
 def collect_records(report_dir: Path) -> list[dict[str, Any]]:
     all_records: list[dict[str, Any]] = []
     for jsonl in sorted(report_dir.rglob("*.jsonl")):
@@ -235,7 +262,11 @@ def collect_records(report_dir: Path) -> list[dict[str, Any]]:
                 except OSError:
                     resolved_parts.append(part)
             r["EvtxFile"] = " ¦ ".join(resolved_parts)
-    return enrich_missing_timestamps(all_records)
+    # The same row is typically written to several overlapping outputs
+    # (timeline variants, slack-recovery pass, search results, metrics).
+    # Embed each distinct row once in report.html: identical copies
+    # collapse to the first occurrence (n copies -> 1 kept, n-1 removed).
+    return deduplicate_exact_records(enrich_missing_timestamps(all_records))
 
 
 # ---------------------------------------------------------------------------
@@ -828,28 +859,28 @@ function sortKeyFor(rec, key){
 }
 
 function dupKey(rec){
-  const ts = rec.Timestamp || "";
-  const eid = rec.EventID !== undefined ? rec.EventID : (rec["Event ID"] !== undefined ? rec["Event ID"] : "");
-  const rid = rec.RecordID !== undefined ? rec.RecordID : (rec["Record ID"] !== undefined ? rec["Record ID"] : "");
-  const comp = rec.Computer || rec.Hostname || "";
-  const chan = rec.Channel || rec.Channels || "";
-  if (ts && rid !== "" && rid !== null && rid !== undefined){
-    return "e|" + ts + "|" + eid + "|" + rid + "|" + comp + "|" + chan;
-  }
-  const skip = new Set(["_source_file","_source_path","_dup","RuleTitle","EventTitle","Event Title","Level","RuleFile","RuleID","Timestamp note","First seen in this report","Last seen in this report"]);
-  const parts = [];
-  const walk = (o, p) => {
+  // A duplicate is a row completely identical to another row - every
+  // field, Timestamp included. Rows differing in any way are distinct
+  // records and must never be grouped/hidden as duplicates: the same
+  // event matched by two rules (different RuleTitle/Level/RuleFile),
+  // or the same content recurring at a different time/RecordID.
+  // Only the page's private provenance fields are excluded; the
+  // canonical JSON form also avoids separator collisions that a
+  // "k=v&k=v" join would allow in free-text values.
+  const skip = new Set(["_source_file","_source_path","_dup"]);
+  const canon = (o) => {
     if (o && typeof o === "object"){
+      if (Array.isArray(o)) return o.map(canon);
+      const out = {};
       for (const k of Object.keys(o).sort()){
         if (skip.has(k)) continue;
-        walk(o[k], p ? p + "." + k : k);
+        out[k] = canon(o[k]);
       }
-    } else {
-      parts.push(p + "=" + o);
+      return out;
     }
+    return o;
   };
-  walk(rec, "");
-  return "f|" + parts.join("&");
+  return JSON.stringify(canon(rec));
 }
 
 function buildDupGroups(){
@@ -1135,7 +1166,7 @@ function flattenFields(rec){
   };
   walk(rec, "");
   if (dupGroup.length > 1){
-    addField("Duplicate rows", dupGroup.length + " (same event in multiple outputs/files)");
+    addField("Duplicate rows", dupGroup.length + " (completely identical rows in multiple outputs/files)");
     const srcs = [...new Set(dupGroup.map((r) => r._source_file).filter(Boolean))];
     if (srcs.length > 1) addField("Also in outputs", srcs.join("\n"));
     if (!rec.EvtxFile && dupPaths.length) addField("EVTXFILE", dupPaths.join("\n"));
@@ -1542,7 +1573,7 @@ HTML_TEMPLATE = r"""<!doctype html>
         <label class="fld">To<input type="text" id="tTo" placeholder="YYYY-MM-DD"></label>
       </div>
       <div class="tb-actions">
-        <button class="secondary" id="btnHideDups" title="Hide duplicate rows (same event in multiple outputs/files)">⧉ Hide duplicates</button>
+        <button class="secondary" id="btnHideDups" title="Hide rows that are completely identical to an earlier row">⧉ Hide duplicates</button>
         <button class="secondary" id="btnLayout" title="Toggle detail panel: bottom / side-by-side">⇆ Side</button>
         <button class="danger" id="btnClear">Clear</button>
         <button class="secondary" id="btnCopy">Copy row</button>

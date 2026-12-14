@@ -14,11 +14,13 @@ from directory_extractor.core.exporters import export
 from directory_extractor.core.report_html import write_report_html, write_report_html_from_dir
 from directory_extractor.core.pipeline import ExtractionError, ExtractionPipeline
 from directory_extractor.core.registry import ParserRegistry
+from directory_extractor.core.terminal_dump import dump_result
 from directory_extractor.parsers.ad_explorer import AdExplorerExtractor
 from directory_extractor.parsers.bloodhound_json import BloodHoundJsonExtractor
 from directory_extractor.parsers.dns_zone import DnsZoneExtractor
 from directory_extractor.parsers.ldap.live import LiveLdapExtractor
 from directory_extractor.parsers.ldap.ldif import LdifExtractor
+from directory_extractor.parsers.registry_hive import RegistryHiveExtractor
 from directory_extractor.parsers.sqlite_ldap import SqliteLdapExtractor
 from directory_extractor.parsers.sysvol import SysvolExtractor
 
@@ -29,25 +31,121 @@ PARSER_ALIASES = {
     "bloodhound": "bloodhound_json",
     "gpo": "sysvol",
     "sqlite": "sqlite_ldap",
+    "hive": "registry_hive",
+    "regf": "registry_hive",
 }
 
 # File-based parsers usable in one-shot positional form:
-#   dex.py <type> <file path> [output path]
+#   dex.py <type> <file path>... [output path]
 _ONESHOT_TYPES = {
     "ldif", "adexplorer_snapshot", "dns_zone", "bloodhound_json",
-    "sqlite_ldap", "sysvol",
+    "sqlite_ldap", "sysvol", "registry_hive",
 } | set(PARSER_ALIASES)
 
 
-def _rewrite_oneshot(raw_args: list[str]) -> list[str]:
-    """Rewrite `dex.py <type> <path> [out] ...` to the `extract` subcommand."""
+def _strip_no_report(raw_args: list[str]) -> tuple[bool, list[str]]:
+    """Pull ``--nr``/``--no-report`` tokens out of argv, wherever they are.
+
+    One-shot forms (`dex.py sam system --nr`, `dex.py --nr sam`, ...) are
+    rewritten before argparse sees them, so the flag is normalized here
+    and re-applied to the parsed ``extract``/``collect`` args in main().
+    """
+    no_report = False
+    cleaned: list[str] = []
+    for arg in raw_args:
+        if arg in ("--nr", "--no-report"):
+            no_report = True
+        elif arg.startswith(("--nr=", "--no-report=")):
+            value = arg.split("=", 1)[1].strip().lower()
+            no_report = value not in ("false", "0", "no", "")
+        else:
+            cleaned.append(arg)
+    return no_report, cleaned
+
+
+# Flags (of extract/collect) that take a following value token. Used to
+# split positionals from flags so flags may appear anywhere in one-shot
+# forms (`sam --format json security`), which argparse's nargs="+" source
+# list cannot handle when intermixed.
+_VALUE_FLAGS = frozenset({
+    "--format", "--output", "--max-file-size", "--max-records",
+    "--attribute", "--validation", "--uri", "--base", "--filter",
+    "--page-size", "--bind-dn", "--sasl-mechanism",
+})
+
+
+def _split_positionals(tokens: list[str]) -> tuple[list[str], list[str]]:
+    """Split argv tokens into bare positionals and flag tokens (in order)."""
+    positionals: list[str] = []
+    flags: list[str] = []
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if token == "--":
+            positionals.extend(tokens[i + 1:])
+            break
+        if token.startswith("-") and token != "-":
+            flags.append(token)
+            if "=" not in token and token in _VALUE_FLAGS and i + 1 < len(tokens):
+                flags.append(tokens[i + 1])
+                i += 1
+        else:
+            positionals.append(token)
+        i += 1
+    return positionals, flags
+
+
+def _consume_sources(positionals: list[str],
+                     no_report: bool) -> tuple[list[str], list[str]]:
+    """Consume leading positional *source* tokens.
+
+    Flexible rule: a token that is an existing file is another source
+    (``dex.py sam system security``); a token that is not a file is left
+    for the output-dir slot (``dex.py sam ./out``). With ``--nr`` there
+    is no output slot, so every positional is a source, and a directory
+    expands to the files directly inside it (``dex.py ./SAM-Files --nr``).
+    """
+    sources: list[str] = []
+    rest = list(positionals)
+    while rest:
+        token = rest[0]
+        path = Path(token).expanduser()
+        if path.is_file():
+            sources.append(rest.pop(0))
+        elif no_report and path.is_dir():
+            rest.pop(0)
+            sources.extend(
+                str(p) for p in sorted(path.iterdir(), key=lambda p: p.name)
+                if p.is_file())
+        elif no_report:
+            sources.append(rest.pop(0))
+        else:
+            break
+    return sources, rest
+
+
+def _rewrite_oneshot(raw_args: list[str], no_report: bool = False) -> list[str]:
+    """Rewrite `dex.py <type> <path>... [out] ...` to the `extract` subcommand."""
     if len(raw_args) < 2 or raw_args[0] not in _ONESHOT_TYPES:
         return raw_args
-    parser_type, source = raw_args[0], raw_args[1]
-    rest = list(raw_args[2:])
-    rewritten = ["extract", PARSER_ALIASES.get(parser_type, parser_type), source]
-    if rest and not rest[0].startswith("-"):
+    parser_type = raw_args[0]
+    positionals, flags = _split_positionals(list(raw_args[1:]))
+    if not positionals:
+        if any(f in ("-h", "--help") for f in flags):
+            return ["extract", PARSER_ALIASES.get(parser_type, parser_type), "--help"]
+        return raw_args
+    source = positionals[0]
+    more, rest = _consume_sources(positionals[1:], no_report)
+    # A leading source that is a directory (only meaningful with --nr,
+    # where it expands to its files) is handled by _consume_sources too.
+    sources = [source] + more
+    if no_report and Path(source).expanduser().is_dir():
+        expanded, _ = _consume_sources([source], True)
+        sources = expanded + more
+    rewritten = ["extract", PARSER_ALIASES.get(parser_type, parser_type)] + sources
+    if rest:
         rewritten += ["--output", rest.pop(0)]
+    rewritten += flags
     rewritten += rest
     return rewritten
 
@@ -60,12 +158,14 @@ _AUTO_FORMATS = {
     "bloodhound_json": "bloodhound_json",
     "sqlite_ldap": "sqlite_ldap",
     "sysvol": "sysvol",
+    "registry_hive": "registry_hive",
 }
 _SUBCOMMANDS = {"inspect", "identify", "extract", "collect", "report", "report-html"}
 
 
-def _rewrite_auto(raw_args: list[str]) -> tuple[list[str], str | None]:
-    """Rewrite `dex.py <file> [out] ...` by auto-detecting the file format.
+def _rewrite_auto(raw_args: list[str],
+                  no_report: bool = False) -> tuple[list[str], str | None]:
+    """Rewrite `dex.py <file>... [out] ...` by auto-detecting the format.
 
     Returns (rewritten_args, None) on success, (raw_args, None) when the
     invocation is not the auto form, or (raw_args, error) when auto-detection
@@ -79,6 +179,21 @@ def _rewrite_auto(raw_args: list[str]) -> tuple[list[str], str | None]:
     if "://" in first:
         return raw_args, ("live collection needs an explicit URI form: "
                           "dex.py collect ldap --uri <uri> --output <dir>")
+    positionals, flags = _split_positionals(list(raw_args[1:]))
+    # `--nr` with a directory: expand it to the files directly inside
+    # (e.g. `dex.py ./SAM-Files --nr` dumps sam+system+security).
+    if no_report and Path(first).expanduser().is_dir():
+        dir_sources, _ = _consume_sources([first], True)
+        more, rest = _consume_sources(positionals, True)
+        sources = dir_sources + more
+        for candidate in sources:
+            detected = _AUTO_FORMATS.get(detect_source(Path(candidate)).format_id)
+            if detected is not None:
+                return (["extract", detected] + sources + flags + rest, None)
+        return raw_args, (
+            f"could not auto-detect a parser for any file in {first!r}; "
+            f"specify the type: dex.py <type> <file>... with type one of: "
+            f"{', '.join(sorted(_ONESHOT_TYPES))}")
     detection = detect_source(Path(first))
     parser_name = _AUTO_FORMATS.get(detection.format_id)
     if parser_name is None:
@@ -98,12 +213,26 @@ def _rewrite_auto(raw_args: list[str]) -> tuple[list[str], str | None]:
             f"(detected: {detection.format_id}){hint}; specify the type: "
             f"dex.py <type> <file> [output] with type one of: "
             f"{', '.join(sorted(_ONESHOT_TYPES))}")
-    rest = list(raw_args[1:])
-    rewritten = ["extract", parser_name, first]
-    if rest and not rest[0].startswith("-"):
+    more, rest = _consume_sources(positionals, no_report)
+    rewritten = ["extract", parser_name, first] + more
+    if rest:
         rewritten += ["--output", rest.pop(0)]
+    rewritten += flags
     rewritten += rest
     return rewritten, None
+
+
+def _normalize_extract_args(raw_args: list[str]) -> list[str]:
+    """Reorder `extract <parser> <src>... [flags]` so flags trail sources.
+
+    argparse cannot intermix optionals with a ``nargs="+"`` positional,
+    so `extract hive sam --format json security` would otherwise fail.
+    """
+    if len(raw_args) < 3 or raw_args[0] != "extract" \
+            or raw_args[1].startswith("-"):
+        return raw_args
+    positionals, flags = _split_positionals(list(raw_args[2:]))
+    return ["extract", raw_args[1]] + positionals + flags
 
 
 def build_registry() -> ParserRegistry:
@@ -115,6 +244,7 @@ def build_registry() -> ParserRegistry:
     registry.register(BloodHoundJsonExtractor())
     registry.register(SqliteLdapExtractor())
     registry.register(SysvolExtractor())
+    registry.register(RegistryHiveExtractor())
     return registry
 
 
@@ -122,17 +252,21 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dex",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        usage=("dex.py [<type>] <file path> [output path]   (one-shot, like hayabusa-handler;\n"
-               "     type is optional — auto-detected from the file when omitted)\n"
+        usage=("dex.py [<type>] <file path>... [output path]   (one-shot, like hayabusa-handler;\n"
+               "     type is optional — auto-detected from the file when omitted;\n"
+               "     several files may be given, each auto-detected separately)\n"
                "     dex.py {inspect,identify,extract,collect,report,report-html} ..."),
         description="Offline and live LDAP/AD/DNS extraction toolkit",
         epilog=(
             "One-shot form (recommended, like hayabusa-handler):\n"
-            "  dex.py [<type>] <file path> [output path]\n"
+            "  dex.py [<type>] <file path>... [output path]\n"
             "  (omit <type> to auto-detect it from the file itself)\n"
             "\n"
             "    dex.py Domain.dat ./out          (auto-detect: adexplorer)\n"
             "    dex.py directory.ldif ./out      (auto-detect: ldif)\n"
+            "    dex.py sam                       (auto-detect: registry hive)\n"
+            "    dex.py sam security              (both hives, one collection)\n"
+            "    dex.py sam system security --nr  (terminal dump, writes no files)\n"
             "\n"
             "    dex.py ldif        directory.ldif        ./out\n"
             "    dex.py adexplorer  Domain.dat            ./out\n"
@@ -140,16 +274,23 @@ def _parser() -> argparse.ArgumentParser:
             "    dex.py bloodhound  users.json            ./out\n"
             "    dex.py sqlite      sevenkingdoms.sqlite  ./out\n"
             "    dex.py gpo         sysvols/domain        ./out\n"
+            "    dex.py hive        sam system security   ./out\n"
             "\n"
-            "  <type>        ldif | adexplorer | dns-zone | bloodhound | sqlite | sysvol (gpo)\n"
-            "  <output path> optional; defaults to the current directory\n"
+            "  <type>        ldif | adexplorer | dns-zone | bloodhound | sqlite | sysvol (gpo) | hive (registry_hive)\n"
+            "  <output path> optional; defaults to the current directory.\n"
+            "                A following token that is an existing file is\n"
+            "                another input, not the output path.\n"
+            "  --nr          no report: write no files, dump to the terminal\n"
+            "                (alias --no-report; with it every positional\n"
+            "                is an input, and a directory expands to its files)\n"
             "\n"
             "Each one-shot writes collection data (collection.jsonl +\n"
             "collection.report.json, or collection.json with --format json)\n"
-            "plus an interactive report.html (--no-html to skip).\n"
+            "plus an interactive report.html (--no-html to skip), unless\n"
+            "--nr is given, in which case records are dumped to stdout only.\n"
             "\n"
             "Subcommand form (full options):\n"
-            "  dex.py extract <type> <file path> [--format json|ndjson|csv] [--output DIR]\n"
+            "  dex.py extract <type> <file path>... [--format json|ndjson|csv] [--output DIR] [--nr]\n"
             "  dex.py collect ldap --uri ldaps://dc01.example.com --base 'DC=example,DC=com'\n"
             "  dex.py inspect <file>            identify format by signature (never by extension)\n"
             "  dex.py report-html <collection>  rebuild report.html from a collection dir/file\n"
@@ -171,7 +312,8 @@ def _parser() -> argparse.ArgumentParser:
         help=(f"one of: {', '.join(build_registry().names())} "
               f"(aliases: {', '.join(sorted(PARSER_ALIASES))})"),
     )
-    extract.add_argument("source")
+    extract.add_argument("source", nargs="+",
+                         help="one or more source files (each auto-corrected by signature)")
     extract.add_argument("--format", choices=("json", "ndjson", "csv"), default="ndjson")
     extract.add_argument("--output", default=".")
     extract.add_argument("--max-file-size", type=int, default=2 * 1024 ** 3)
@@ -183,6 +325,8 @@ def _parser() -> argparse.ArgumentParser:
                          help="(no-op, kept for compatibility: output is always buffered in this phase)")
     extract.add_argument("--no-html", action="store_true",
                          help="do not write the interactive report.html")
+    extract.add_argument("--nr", "--no-report", dest="no_report", action="store_true",
+                         help="no report: write no files, dump records to the terminal")
 
     collect = sub.add_parser("collect", help="live collection from an authorized server")
     collect.add_argument("kind", choices=("ldap",))
@@ -202,6 +346,8 @@ def _parser() -> argparse.ArgumentParser:
     collect.add_argument("--output", default=".")
     collect.add_argument("--no-html", action="store_true",
                          help="do not write the interactive report.html")
+    collect.add_argument("--nr", "--no-report", dest="no_report", action="store_true",
+                         help="no report: write no files, dump records to the terminal")
 
     report = sub.add_parser("report", help="summarize a collection directory")
     report.add_argument("directory")
@@ -421,13 +567,54 @@ def _run_hayabusa_handler(source: str, output: str, extra_flags: list[str]) -> i
     return rc
 
 
+def _merge_results(results):
+    """Merge per-file results (first file's metadata, summed stats)."""
+    if len(results) == 1:
+        return results[0]
+    from directory_extractor.core.models import ExtractionResult, ExtractionStats
+
+    stats = ExtractionStats()
+    for result in results:
+        for name in stats.to_dict():
+            setattr(stats, name, getattr(stats, name)
+                    + getattr(result.stats, name))
+    issues = [issue for result in results for issue in result.issues]
+    return ExtractionResult(
+        results[0].metadata,
+        [obj for result in results for obj in result.objects],
+        [rec for result in results for rec in result.dns_records],
+        [rel for result in results for rel in result.relationships],
+        stats,
+        issues,
+        events=[ev for result in results for ev in result.events],
+    )
+
+
+def _dedupe_sources(sources: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for source in sources:
+        path = Path(source).expanduser()
+        key = str(path.resolve()) if path.exists() else str(path)
+        if key not in seen:
+            seen.add(key)
+            out.append(source)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     argv_list = list(argv) if argv is not None else sys.argv[1:]
+    no_report_flag, argv_list = _strip_no_report(argv_list)
     evtx_call = _evtx_invocation(argv_list)
     if evtx_call is not None:
+        if no_report_flag:
+            print("ERROR: --nr (terminal dump) is not supported for EVTX "
+                  "files; the Hayabusa handler always writes a report. "
+                  "Re-run without --nr.", file=sys.stderr)
+            return 2
         return _run_hayabusa_handler(*evtx_call)
-    raw_args = _rewrite_oneshot(argv_list)
-    raw_args, auto_error = _rewrite_auto(raw_args)
+    raw_args = _rewrite_oneshot(argv_list, no_report_flag)
+    raw_args, auto_error = _rewrite_auto(raw_args, no_report_flag)
     if auto_error is not None:
         print(f"ERROR: {auto_error}", file=sys.stderr)
         return 2
@@ -435,7 +622,15 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: passwords must not be passed as arguments; use LDAP_BIND_PASSWORD, "
               "--password-stdin or --prompt-password", file=sys.stderr)
         return 2
+    raw_args = _normalize_extract_args(raw_args)
     args = _parser().parse_args(raw_args)
+    no_report = no_report_flag or getattr(args, "no_report", False)
+    if no_report and args.command in ("extract", "collect") and any(
+            arg == "--output" or arg.startswith("--output=") for arg in raw_args):
+        print("ERROR: --output cannot be used with --nr/--no-report "
+              "(no files are written in terminal-dump mode).",
+              file=sys.stderr)
+        return 2
 
     registry = build_registry()
     if args.command in ("inspect", "identify"):
@@ -481,43 +676,73 @@ def main(argv: list[str] | None = None) -> int:
                 validation_level=args.validation,
             )
             parser_name = PARSER_ALIASES.get(args.parser, args.parser)
-            # Explicit parsers used to bypass detection entirely: asking for
-            # `adexplorer` on a .zone/.ldif file silently produced an empty
-            # collection with parsing_failures=1 instead of extracting data.
-            # Correct obvious signature/parser mismatches and say so loudly.
-            source_path = Path(args.source)
-            detected_id = detect_source(source_path).format_id
-            if detected_id == "evtx":
-                print(f"[dex] WARNING: parser '{parser_name}' does not match "
-                      f"'{source_path.name}' (detected 'evtx'); delegating "
-                      "to hayabusa-handler instead.", file=sys.stderr)
-                return _run_hayabusa_handler(args.source, args.output, [])
-            if detected_id in ("html_page", "unavailable") and \
-                    source_path.name.lower().endswith(".evtx"):
-                sibling = _real_evtx_sibling(source_path)
-                if sibling is not None:
-                    reason = ("is an HTML page saved as .evtx"
-                              if detected_id == "html_page" else "was not found")
-                    print(f"[dex] WARNING: parser '{parser_name}' does not "
-                          f"match '{source_path.name}' ({reason}); using the "
-                          f"real EVTX at '{sibling}' via hayabusa-handler "
-                          "instead.", file=sys.stderr)
-                    return _run_hayabusa_handler(str(sibling), args.output, [])
-            if detected_id == "html_page":
-                print(f"ERROR: '{source_path.name}' looks like an HTML page "
-                      "saved with a data extension — re-download the real "
-                      "file (for EVTX samples see AD/File/evtx-real/). "
-                      "Nothing was extracted.", file=sys.stderr)
-                return 2
-            if source_path.exists():
-                detected = _AUTO_FORMATS.get(detected_id)
-                if detected and detected != parser_name and parser_name in registry.names():
-                    print(f"[dex] WARNING: parser '{parser_name}' does not match "
-                          f"'{source_path.name}' (detected '{detected}'); using "
-                          f"'{detected}' instead. Omit the type to auto-detect.",
-                          file=sys.stderr)
-                    parser_name = detected
-            result = pipeline.run(source_path, parser_name=parser_name)
+            sources = _dedupe_sources(list(args.source))
+            # Multi-file runs validate every source up front so a bad
+            # apple (EVTX/html page) fails before anything is dumped.
+            if len(sources) > 1:
+                for entry in sources:
+                    entry_path = Path(entry)
+                    entry_id = detect_source(entry_path).format_id
+                    if entry_id == "evtx":
+                        print(f"ERROR: '{entry_path.name}' is an EVTX file; "
+                              "EVTX inputs must be processed one at a time "
+                              "via hayabusa-handler (run it on its own).",
+                              file=sys.stderr)
+                        return 2
+                    if entry_id == "html_page":
+                        print(f"ERROR: '{entry_path.name}' looks like an HTML page "
+                              "saved with a data extension — re-download the real "
+                              "file (for EVTX samples see AD/File/evtx-real/). "
+                              "Nothing was extracted.", file=sys.stderr)
+                        return 2
+            results = []
+            for entry in sources:
+                # Explicit parsers used to bypass detection entirely: asking
+                # for `adexplorer` on a .zone/.ldif file silently produced an
+                # empty collection with parsing_failures=1 instead of
+                # extracting data. Correct obvious signature/parser
+                # mismatches (per file) and say so loudly.
+                effective_parser = parser_name
+                source_path = Path(entry)
+                detected_id = detect_source(source_path).format_id
+                if detected_id == "evtx":
+                    print(f"[dex] WARNING: parser '{effective_parser}' does not match "
+                          f"'{source_path.name}' (detected 'evtx'); delegating "
+                          "to hayabusa-handler instead.", file=sys.stderr)
+                    return _run_hayabusa_handler(entry, args.output, [])
+                if detected_id in ("html_page", "unavailable") and \
+                        source_path.name.lower().endswith(".evtx"):
+                    sibling = _real_evtx_sibling(source_path)
+                    if sibling is not None:
+                        reason = ("is an HTML page saved as .evtx"
+                                  if detected_id == "html_page" else "was not found")
+                        print(f"[dex] WARNING: parser '{effective_parser}' does not "
+                              f"match '{source_path.name}' ({reason}); using the "
+                              f"real EVTX at '{sibling}' via hayabusa-handler "
+                              "instead.", file=sys.stderr)
+                        return _run_hayabusa_handler(str(sibling), args.output, [])
+                if detected_id == "html_page":
+                    print(f"ERROR: '{source_path.name}' looks like an HTML page "
+                          "saved with a data extension — re-download the real "
+                          "file (for EVTX samples see AD/File/evtx-real/). "
+                          "Nothing was extracted.", file=sys.stderr)
+                    return 2
+                if source_path.exists():
+                    detected = _AUTO_FORMATS.get(detected_id)
+                    if detected and detected != effective_parser and effective_parser in registry.names():
+                        print(f"[dex] WARNING: parser '{effective_parser}' does not match "
+                              f"'{source_path.name}' (detected '{detected}'); using "
+                              f"'{detected}' instead. Omit the type to auto-detect.",
+                              file=sys.stderr)
+                        effective_parser = detected
+                # Hive runs get every other input as a candidate sibling
+                # (e.g. SYSTEM next to SAM decrypts SAM hashes).
+                hive_options = ({"sibling_sources": sources}
+                                if effective_parser == "registry_hive" else None)
+                results.append(pipeline.run(
+                    source_path, parser_name=effective_parser,
+                    options=hive_options))
+            result = _merge_results(results)
         elif args.command == "collect":
             password = None
             if args.password_stdin:
@@ -538,6 +763,34 @@ def main(argv: list[str] | None = None) -> int:
         else:  # pragma: no cover - argparse guarantees a known command
             print(f"ERROR: unknown command '{args.command}'", file=sys.stderr)
             return 2
+        if no_report:
+            dump_targets = results if args.command == "extract" else [result]
+            rc = 0
+            try:
+                for target in dump_targets:
+                    dump_result(target)
+                    target_stats = target.stats.to_dict()
+                    shown = 0
+                    for issue in target.issues:
+                        if issue.severity in ("warning", "error") and shown < 20:
+                            print(f"[dex] {issue.severity}: {issue.code}: "
+                                  f"{issue.message}", file=sys.stderr)
+                            shown += 1
+                    if target_stats.get("parsing_failures") and not (
+                            target.objects or target.dns_records or target.events):
+                        print(f"ERROR: extraction produced no records from "
+                              f"{target.metadata.source_name} "
+                              f"({target_stats['parsing_failures']} parsing "
+                              "failure(s)); check with `dex.py inspect`.",
+                              file=sys.stderr)
+                        rc = 1
+            except BrokenPipeError:
+                try:
+                    sys.stdout = open(os.devnull, "w")
+                except OSError:
+                    pass
+                return 0
+            return rc
         if args.format == "csv" and (result.dns_records or result.events):
             print(f"ERROR: --format csv cannot represent DNS records or events "
                   f"({len(result.dns_records)} dns_records, {len(result.events)} events); "

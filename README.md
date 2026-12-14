@@ -34,9 +34,12 @@ python dex.py 20260629103250_users.json ./bloodhound-report
 python dex.py sevenkingdoms.local.sqlite ./sqlite-report
 python dex.py sevenkingdoms.local ./sysvol-report
 python dex.py dicovery_4661_net_group_domain_admins_target.evtx ./evtx-report
+python dex.py sam ./hive-report                       # Windows registry hive (SAM/SYSTEM/SECURITY…)
+python dex.py sam system security ./hive-report       # several files at once, each auto-detected
+python dex.py sam system security --nr                # terminal dump only — writes no files; SAM users shown shadow-style with decrypted hashes
 ```
 
-*Samples live in the local, git-ignored `File/` folder (`File/Domain.dat`, `File/gpos/…`, `File/evtx-real/…`); use the path to your file. LDIF/zone samples are also committed in `directory_extractor/tests/fixtures/`.*
+*Samples live in the local, git-ignored `File/` folder (`File/Domain.dat`, `File/gpos/…`, `File/evtx-real/…`, `File/SAM-Files/…`); use the path to your file. LDIF/zone samples are also committed in `directory_extractor/tests/fixtures/`.*
 
 ## 📂 Supported types — all auto-detected
 
@@ -48,6 +51,7 @@ python dex.py dicovery_4661_net_group_domain_admins_target.evtx ./evtx-report
 | BloodHound JSON | BloodHound collection export | Users/groups/computers/OUs/GPOs… + memberships |
 | SQLite dump | LDAP/GPO database | One object per table row |
 | SYSVOL folder | Group Policy tree (`Policies/{GUID}/…`) | One object per GPO — `Registry.pol` decoded, `cpassword` never exported |
+| Registry hive (`regf`) | Windows hive file — SAM / SYSTEM / SECURITY / any extension | Semantic per file: SAM users/groups + decrypted LM/NT hashes (SYSTEM given or beside SAM), SYSTEM machine/services/drivers/network/USB/shares/Shimcache/BAM, SECURITY LSA policy/audit/privileges/secret inventory — visual tree groups by file → Users/Services/Network/…, generic Registry keys split Readable vs Malformed, badges count whole subtrees |
 | `.evtx` | Windows Event Log (via Hayabusa ↓) | Full Hayabusa report + `report.html` |
 | Live LDAP/LDAPS | A real domain controller | Objects collected live (explicit command ↓) |
 
@@ -70,12 +74,13 @@ python dex.py inspect <file>                                   # identify a file
 python dex.py ldif <file> <outdir>                             # name the type explicitly
 python dex.py <file> <outdir> --format json                    # single collection.json (or: csv)
 python dex.py <file> <outdir> --no-html                        # skip report.html
+python dex.py <file>... --nr                                   # no report: terminal dump, writes no files (hives, dirs work too)
 LDAP_BIND_PASSWORD='…' python dex.py collect ldap --uri ldaps://dc01.example.com --bind-dn 'CN=reader,DC=example,DC=com' --output ./live-report
 python dex.py report <dir>                                     # summarize a collection
 python dex.py report-html <dir>                                # rebuild report.html
 ```
 
-Aliases: `adexplorer`, `dns-zone`, `bloodhound`, `sqlite`, `gpo` · Passwords come from env/stdin/prompt — never the command line · Standalone helpers: `extract-ad-snapshot.py`, `hayabusa-handler.py`, `hayabusa-search.py`
+Aliases: `adexplorer`, `dns-zone`, `bloodhound`, `sqlite`, `gpo`, `hive` (`registry_hive`) · Passwords come from env/stdin/prompt — never the command line · Standalone helpers: `extract-ad-snapshot.py`, `hayabusa-handler.py`, `hayabusa-search.py`
 
 ## ✅ Tests
 

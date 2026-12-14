@@ -184,7 +184,8 @@ class TestOneShotCli(unittest.TestCase):
             [sys.executable, str(DEX), "--help"],
             capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("[<type>] <file path> [output path]", proc.stdout)
+        self.assertIn("[<type>] <file path>... [output path]", proc.stdout)
+        self.assertIn("--nr", proc.stdout)
         self.assertIn("adexplorer", proc.stdout)
         self.assertIn("hayabusa-handler", proc.stdout)
 

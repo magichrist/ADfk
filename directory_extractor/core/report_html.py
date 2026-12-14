@@ -13,12 +13,15 @@ import gzip as _gzip
 import html as _html
 import json
 import re as _re
+import struct as _struct
+import uuid as _uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from directory_extractor.core.event_ids import EVENT_ID_INFO
 from directory_extractor.core.models import ExtractionResult
+from directory_extractor.decoders.binary import decode_guid, decode_sid, filetime_to_iso
 
 
 def _pretty_time(value: Any) -> str:
@@ -51,20 +54,184 @@ def _escape_for_js(obj: Any) -> str:
                               "&": "\\u0026"}[m.group(0)], text)
 
 
-def _report_safe(value: Any) -> Any:
-    """Shrink embedded data for the HTML report.
+# Plausible FILETIME window (1970..2100). Smaller 8-byte values are
+# ordinary QWORDs, not timestamps.
+_MIN_FILETIME = 116444736000000000
+_MAX_FILETIME = 157469184000000000
 
-    Binary blobs are referenced by byte length only: full raw values stay
-    in the JSON/NDJSON exports, never in the human-readable report.
+
+_SC_ACTION_TYPES = {
+    0: "No action", 1: "Restart service", 2: "Reboot computer",
+    3: "Run command",
+}
+_GUID_NAME_HINTS = ("guid", "clsid", "iid", "providerid", "adapterguid",
+                    "provider id")
+
+
+def _sid_at(raw: bytes, offset: int) -> str | None:
+    if offset + 8 > len(raw) or raw[offset] != 1:
+        return None
+    count = raw[offset + 1]
+    if not 1 <= count <= 15 or offset + 8 + 4 * count > len(raw):
+        return None
+    if int.from_bytes(raw[offset + 2:offset + 8], "big") >= (1 << 48):
+        return None
+    return decode_sid(raw[offset:offset + 8 + 4 * count])
+
+
+def _decode_failure_actions(raw: bytes) -> list[str] | None:
+    """SERVICE_FAILURE_ACTIONS as stored in a REG_BINARY value."""
+    if len(raw) < 28:
+        return None
+    reset = _struct.unpack_from("<I", raw, 0)[0]
+    count = _struct.unpack_from("<I", raw, 12)[0]
+    if count > 128 or 20 + 8 * count > len(raw):
+        return None
+    lines = ["Reset period: "
+             + ("never" if reset == 0xFFFFFFFF
+                else f"{reset} s" + (" (immediate)" if reset == 0 else ""))]
+    for index in range(count):
+        action_type, delay = _struct.unpack_from("<II", raw, 20 + 8 * index)
+        if action_type not in _SC_ACTION_TYPES:
+            return None
+        lines.append(f"Action {index + 1}: {_SC_ACTION_TYPES[action_type]}, "
+                     f"delay {delay} ms")
+    return lines
+
+
+def _decode_security_descriptor(raw: bytes) -> list[str] | None:
+    """Self-relative SECURITY_DESCRIPTOR: owner/group SIDs + ACL counts."""
+    if len(raw) < 20 or raw[0] != 1 or raw[1] != 0:
+        return None
+    control = _struct.unpack_from("<H", raw, 2)[0]
+    if not control & 0x8000:  # not self-relative
+        return None
+    owner, group, sacl, dacl = _struct.unpack_from("<IIII", raw, 4)
+    offsets = [o for o in (owner, group, sacl, dacl) if o]
+    if any(o < 20 or o >= len(raw) for o in offsets):
+        return None
+    lines = ["Self-relative security descriptor"]
+    for label, offset in (("Owner", owner), ("Group", group)):
+        if offset:
+            sid = _sid_at(raw, offset)
+            if sid:
+                lines.append(f"{label}: {sid}")
+    for label, offset in (("SACL", sacl), ("DACL", dacl)):
+        if not offset:
+            continue
+        if offset + 8 > len(raw):
+            return None
+        size, ace_count = _struct.unpack_from("<HI", raw, offset + 2)
+        if size < 8 or offset + size > len(raw):
+            return None
+        lines.append(f"{label}: {ace_count} ACE(s)")
+    return lines if len(lines) > 1 else None
+
+
+def _decode_systemtime(raw: bytes) -> str | None:
+    if len(raw) != 16:
+        return None
+    year, month, _weekday, day, hour, minute, second, ms = \
+        _struct.unpack("<8H", raw)
+    if not (1601 <= year <= 2100 and 1 <= month <= 12 and 1 <= day <= 31
+            and hour < 24 and minute < 60 and second < 60 and ms < 1000):
+        return None
+    return (f"{year:04d}-{month:02d}-{day:02d} "
+            f"{hour:02d}:{minute:02d}:{second:02d}.{ms:03d}")
+
+
+def _binary_summary(raw: bytes, name: str = "") -> dict[str, Any]:
+    """Turn a binary blob into a compact, human-readable report value.
+
+    Only conservative, well-known shapes are decoded: FILETIME, Windows
+    SID, GUID (when the attribute name implies one), DWORD/QWORD and
+    printable text. Unrecognized blobs keep the byte count plus a short
+    hex preview. Full raw bytes always remain in the JSON/NDJSON exports.
+    """
+    summary: dict[str, Any] = {"binary_bytes": len(raw)}
+    lowered = name.lower()
+
+    if _re.fullmatch(r"NL\$\d+", name):
+        summary.update(
+            kind="Cached logon record",
+            decoded=[f"Encrypted cached-logon blob: {len(raw)} bytes",
+                     "Contents require LSA keys; no readable fields"])
+        return summary
+    if lowered in ("physicaladdress", "currentaddress", "permanentaddress") \
+            and len(raw) == 6:
+        summary.update(kind="MAC address",
+                       decoded=":".join(f"{b:02X}" for b in raw))
+        return summary
+    if lowered == "failureactions":
+        decoded = _decode_failure_actions(raw)
+        if decoded is not None:
+            summary.update(kind="Service failure actions", decoded=decoded)
+            return summary
+    if len(raw) == 16 and any(hint in lowered for hint in _GUID_NAME_HINTS):
+        summary.update(kind="GUID", decoded=decode_guid(raw))
+        return summary
+    systemtime = _decode_systemtime(raw)
+    if systemtime is not None:
+        summary.update(kind="SYSTEMTIME", decoded=systemtime)
+        return summary
+    descriptor = _decode_security_descriptor(raw)
+    if descriptor is not None:
+        summary.update(kind="Security descriptor", decoded=descriptor)
+        return summary
+
+    if len(raw) == 8:
+        value = _struct.unpack("<Q", raw)[0]
+        if _MIN_FILETIME <= value < _MAX_FILETIME:
+            iso = filetime_to_iso(value)
+            if iso is not None:
+                summary.update(kind="FILETIME", decoded=iso)
+                return summary
+    if len(raw) >= 8 and raw[0] == 1:
+        count = raw[1]
+        if 1 <= count <= 15 and len(raw) == 8 + 4 * count \
+                and int.from_bytes(raw[2:8], "big") < (1 << 48):
+            summary.update(kind="SID", decoded=decode_sid(raw))
+            return summary
+    if len(raw) in (4, 8):
+        fmt = "<I" if len(raw) == 4 else "<Q"
+        summary.update(
+            kind="DWORD" if len(raw) == 4 else "QWORD",
+            decoded=_struct.unpack(fmt, raw)[0],
+            hex="0x" + raw.hex())
+        return summary
+    if raw and len(raw) <= 512:
+        text = None
+        if all(32 <= b < 127 or b in (9, 10, 13) for b in raw):
+            text = raw.decode("ascii", errors="replace")
+        elif len(raw) % 2 == 0:
+            candidate = raw.decode("utf-16le", errors="replace").rstrip("\x00")
+            if candidate and all(c.isprintable() or c in "\t\r\n"
+                                 for c in candidate) \
+                    and any(c.isalpha() for c in candidate):
+                text = candidate
+        if text is not None:
+            summary.update(kind="Text", decoded=text)
+            return summary
+    summary["preview"] = "0x" + raw[:16].hex() + ("…" if len(raw) > 16 else "")
+    return summary
+
+
+def _report_safe(value: Any, name: str = "") -> Any:
+    """Shrink embedded data for the HTML report, decoding known binaries.
+
+    Human-readable hints (FILETIME/SID/GUID/integer/text) are added next to
+    the byte count; full raw values stay in the JSON/NDJSON exports only.
     """
     if isinstance(value, dict):
         if "base64" in value:
-            encoded = str(value["base64"])
-            padding = len(encoded) - len(encoded.rstrip("="))
-            return {"binary_bytes": len(encoded) * 3 // 4 - padding}
-        return {k: _report_safe(v) for k, v in value.items()}
+            try:
+                raw = _base64.b64decode(str(value["base64"]))
+            except Exception:
+                raw = b""
+            return _binary_summary(raw, name)
+        return {k: _report_safe(v, k) for k, v in value.items()}
     if isinstance(value, list):
-        return [_report_safe(v) for v in value]
+        return [_report_safe(v, name) for v in value]
     return value
 
 
@@ -245,6 +412,11 @@ tbody tr.vspacer td{padding:0!important;border:0!important;line-height:0;font-si
 .mono{font-family:var(--mono);font-size:12px}
 .nowrap{white-space:nowrap}
 td.dn{font-weight:600}
+.table-toggle{display:inline-block;width:14px;color:var(--muted);font-size:12px;cursor:pointer;user-select:none}
+.table-toggle:hover{color:var(--accent)}
+.table-toggle.leaf{color:#5a6579;cursor:default}
+.table-indent{display:inline-block;flex:0 0 auto}
+.table-folder{color:#fbbf24}
 .detail{flex:0 0 var(--detail-w,480px);min-width:260px;max-width:72vw;overflow:auto;border:1px solid var(--border);border-radius:8px;background:var(--panel);padding:14px;max-height:none;align-self:stretch}
 header{position:relative}
 .toolbar select{max-width:170px}
@@ -253,11 +425,11 @@ header{position:relative}
 .detail h3{font-size:14px;color:var(--accent);margin:0 0 4px;word-break:break-word}
 .detail .meta{color:var(--muted);font-size:12px;margin-bottom:12px;word-break:break-word}
 .detail h4{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:14px 0 6px}
-table.attr-table{width:100%;border-collapse:collapse;font-size:12.5px}
+table.attr-table{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed}
 table.attr-table td{border-top:1px solid var(--border);padding:5px 8px;vertical-align:top}
 table.attr-table tbody tr:nth-child(even) td{background:rgba(255,255,255,.02)}
-table.attr-table td.ak{font-family:var(--mono);font-size:11.5px;color:var(--accent);width:38%;word-break:break-word}
-table.attr-table td.av{white-space:pre-wrap;word-break:break-word}
+table.attr-table td.ak{font-family:var(--mono);font-size:11.5px;color:var(--accent);width:170px;max-width:170px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;vertical-align:top}
+table.attr-table td.av{width:auto;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;vertical-align:top}
 .av-line{white-space:pre-wrap;word-break:break-word;padding:1px 0}
 .av-line+.av-line{border-top:1px dotted var(--border)}
 .av-more{color:var(--muted);font-size:11px;padding-top:3px}
@@ -795,6 +967,77 @@ function sortKeyFor(rec){
   }
   return v;
 }
+// Registry hives already carry a directory structure in their DNs
+// (sam\SAM\Domains\...). In table view show that structure as a
+// regedit-like hierarchy: one indented row per key, expand/collapse.
+let tableHierarchical=false, tableHierarchy=null, tableRows=[], tableNodeByPath=new Map();
+function isHiveRec(rec){
+  const dn=String((rec&&rec.dn)||"");
+  if(dn.indexOf("=")>=0) return false;
+  if(dn.indexOf("\\")>=0) return true;
+  // The hive root object's DN is just the file name (sam, system, ...).
+  const src=rec&&rec.source&&rec.source.source_name;
+  return !!src&&dn.toLowerCase()===String(src).toLowerCase();
+}
+function rebuildTableHierarchy(){
+  tableHierarchical=tab==="objects"&&currentFiltered.length>0
+    &&currentFiltered.every(isHiveRec);
+  tableNodeByPath=new Map();
+  if(!tableHierarchical){
+    tableRows=currentFiltered.map((rec,idx)=>({rec,idx}));
+    return;
+  }
+  const root={label:"",depth:-1,children:new Map(),recs:[],expanded:true,
+              pathKey:"",parent:null};
+  for(let i=0;i<currentFiltered.length;i++){
+    const rec=currentFiltered[i], segs=splitDn(rec.dn);
+    let node=root;
+    for(let d=0;d<segs.length;d++){
+      const label=String(segs[d]).trim(), key=label.toLowerCase();
+      let child=node.children.get(key);
+      if(!child){
+        child={label,depth:d,children:new Map(),recs:[],expanded:d<2,
+               pathKey:node.pathKey?node.pathKey+"|"+key:key,parent:node};
+        node.children.set(key,child);
+        tableNodeByPath.set(child.pathKey,child);
+      }
+      node=child;
+    }
+    node.recs.push({rec,idx:i});
+  }
+  (function count(n){
+    let total=n.recs.length;
+    for(const c of n.children.values()) total+=count(c);
+    n.count=total;
+    n._kids=[...n.children.values()].sort((a,b)=>
+      natCmp(a.label.toLowerCase(),b.label.toLowerCase()));
+    return total;
+  })(root);
+  tableHierarchy=root;
+  rebuildTableFlat();
+  updateTableControls();
+}
+function rebuildTableFlat(){
+  tableRows=[];
+  (function walk(n){
+    for(const c of n._kids){
+      const first=c.recs[0];
+      tableRows.push({node:c,rec:first?first.rec:null,idx:first?first.idx:-1});
+      if(c.expanded) walk(c);
+    }
+  })(tableHierarchy||{_kids:[]});
+}
+function setTableExpanded(value){
+  if(!tableHierarchical) return;
+  (function walk(n){for(const c of n.children.values()){c.expanded=value;walk(c);}})(tableHierarchy);
+  rebuildTableFlat(); els.wrap.scrollTop=0; renderVirtual(true);
+}
+function updateTableControls(){
+  const show=tableHierarchical&&!visualMode;
+  for(const id of ["tableExpandAll","tableCollapseAll"]){
+    const el=$(id); if(el) el.hidden=!show;
+  }
+}
 function scheduleOtherTabCounts(){
   // Other tabs' counts/filtered sets are filled in during idle frames so a
   // keystroke only pays for the visible tab synchronously. Aborted when a
@@ -862,6 +1105,7 @@ function apply(){
   if(selectedIdx!==null && selectedIdx>=filtered.length) selectedIdx=null;
   currentFiltered=filtered;
   lastGoodTab=tab;
+  rebuildTableHierarchy();
   els.wrap.scrollTop=0;
   renderVirtual(true);
   if(visualMode){
@@ -889,7 +1133,13 @@ function spacerRow(height){
   tr.appendChild(td); return tr;
 }
 function ensureVisible(idx){
-  const v=els.wrap, top=idx*rowH, bottom=top+rowH;
+  const v=els.wrap;
+  let pos=idx;
+  if(tableHierarchical){
+    const found=tableRows.findIndex(r=>r.idx===idx);
+    if(found>=0) pos=found;
+  }
+  const top=pos*rowH, bottom=top+rowH;
   if(top<v.scrollTop) v.scrollTop=top;
   else if(bottom>v.scrollTop+v.clientHeight) v.scrollTop=bottom-v.clientHeight;
 }
@@ -946,24 +1196,45 @@ function renderVirtual(force){
     if(!visualMode) els.detail.innerHTML='<div class="empty-box">'+(rowsFor(tab).length?'Select a row or press ↑ / ↓ to navigate.':('No '+esc(tab)+' records in this collection.'))+'</div>';
     return;
   }
+  const rows=tableRows;
   const viewH=els.wrap.clientHeight||600;
   const start=Math.max(0,Math.floor(els.wrap.scrollTop/rowH)-OVERSCAN);
-  const end=Math.min(currentFiltered.length,start+Math.ceil(viewH/rowH)+OVERSCAN*2);
+  const end=Math.min(rows.length,start+Math.ceil(viewH/rowH)+OVERSCAN*2);
   // Scroll/resize renders of the same window are no-ops; forced renders
   // (apply/selection jumps) always rebuild and refresh stats/icons.
-  const geoKey=applyGen+"|"+tab+"|"+start+"|"+end+"|"+rowH;
+  const geoKey=applyGen+"|"+tab+"|"+start+"|"+end+"|"+rowH+"|"+rows.length;
   if(!force&&geoKey===lastGeoKey) return;
   lastGeoKey=geoKey;
   if(start>0) frag.appendChild(spacerRow(start*rowH));
   for(let i=start;i<end;i++){
-    const rec=currentFiltered[i];
+    const row=rows[i], rec=row.rec, node=row.node;
     const tr=document.createElement("tr");
-    tr.dataset.idx=i;
-    if(selectedIdx===i) tr.className="selected";
-    tr.innerHTML=cols.map(([k])=>{const v=cellVal(rec,k);const s=(v===undefined||v===null)?"":String(v);let ttl=s;if(tab==="objects"&&k==="class"&&(rec.object_classes||[]).length)ttl=rec.object_classes.join(", ");else if(tab==="events"&&k==="event_id"&&eventMeaning(rec.event_id))ttl=s+" — "+eventMeaning(rec.event_id);return `<td class="${tab==="objects"&&k==="dn"?"dn":"mono"}" title="${esc(ttl)}">${highlight(s,k)}</td>`;}).join("");
+    if(row.idx>=0){
+      tr.dataset.idx=String(row.idx);
+      if(selectedIdx===row.idx) tr.className="selected";
+    }
+    tr.innerHTML=cols.map(([k])=>{
+      if(tableHierarchical&&k==="dn"&&node){
+        const kids=node.children.size;
+        const toggle=kids
+          ?`<span class="table-toggle" data-node="${esc(node.pathKey)}">${node.expanded?"▾":"▸"}</span>`
+          :'<span class="table-toggle leaf">·</span>';
+        const indent=`<span class="table-indent" style="width:${node.depth*16}px"></span>`;
+        return `<td class="dn" title="${esc(rec?rec.dn:node.pathKey)}">${indent}${toggle}${highlight(node.label,k)}</td>`;
+      }
+      if(tableHierarchical&&!rec){
+        const s=k==="type"?"folder":k==="name"&&node?node.count+" key(s)":"";
+        return `<td class="mono">${esc(s)}</td>`;
+      }
+      const v=cellVal(rec,k);const s=(v===undefined||v===null)?"":String(v);
+      let ttl=s;
+      if(tab==="objects"&&k==="class"&&(rec.object_classes||[]).length)ttl=rec.object_classes.join(", ");
+      else if(tab==="events"&&k==="event_id"&&eventMeaning(rec.event_id))ttl=s+" — "+eventMeaning(rec.event_id);
+      return `<td class="${tab==="objects"&&k==="dn"?"dn":"mono"}" title="${esc(ttl)}">${highlight(s,k)}</td>`;
+    }).join("");
     frag.appendChild(tr);
   }
-  if(end<currentFiltered.length) frag.appendChild(spacerRow((currentFiltered.length-end)*rowH));
+  if(end<rows.length) frag.appendChild(spacerRow((rows.length-end)*rowH));
   els.tbody.replaceChildren(frag);
   if(force){
     updateSortIcons(); updateStats();
@@ -975,6 +1246,17 @@ function fmtVal(v){
   if(v===undefined||v==="") return "";
   if(Array.isArray(v)) return v.map(fmtVal).filter(x=>x!=="").join(", ");
   if(typeof v==="object"){
+    if(v.binary_bytes!==undefined){
+      // Binary summary from the report payload: byte count + decoded
+      // hint (FILETIME / SID / GUID / DWORD / text / hex preview).
+      const parts=[v.binary_bytes+" bytes"];
+      if(v.kind) parts.push(v.kind);
+      if(v.decoded!==undefined&&v.decoded!==null&&v.decoded!=="")
+        parts.push(Array.isArray(v.decoded)?v.decoded.join("\n"):fmtVal(v.decoded));
+      if(v.hex) parts.push(v.hex);
+      if(v.preview) parts.push(v.preview);
+      return parts.join(" · ");
+    }
     return Object.entries(v).map(([k2,val])=>k2+": "+fmtVal(val)).join(" · ");
   }
   return fmtTime(v);
@@ -996,8 +1278,10 @@ function fmtLines(v){
     }
     return out.length?out:["(empty)"];
   }
-  if(v&&typeof v==="object")
+  if(v&&typeof v==="object"){
+    if(v.binary_bytes!==undefined) return [cleanDetailText(fmtVal(v))];
     return Object.entries(v).map(([k2,val])=>k2+": "+cleanDetailText(fmtVal(val)));
+  }
   const s=cleanDetailText(fmtVal(v));
   return s===""?["(empty)"]:[s];
 }
@@ -1708,9 +1992,13 @@ function setVisual(on){
   } else {
     els.detail.innerHTML='<div class="empty-box">Select a row or press ↑ / ↓ to navigate.</div>';
   }
+  updateTableControls();
+  if(!on) renderVirtual(true);
   syncHashSoon();
 }
 els.visualBtn.onclick=()=>setVisual(!visualMode);
+$("tableExpandAll").onclick=()=>setTableExpanded(true);
+$("tableCollapseAll").onclick=()=>setTableExpanded(false);
 if(els.clearBtn) els.clearBtn.onclick=()=>clearFilters();
 $("expandAll").onclick=()=>setAllExpanded(true);
 $("collapseAll").onclick=()=>setAllExpanded(false);
@@ -1776,6 +2064,15 @@ els.q.addEventListener("input",requestApply);
 els.tbody.addEventListener("click",(e)=>{
   const cb=e.target.closest(".clearbtn");
   if(cb){clearFilters();return;}
+  const tg=e.target.closest(".table-toggle[data-node]");
+  if(tg){
+    const node=tableNodeByPath.get(tg.dataset.node);
+    if(node&&node.children.size){
+      node.expanded=!node.expanded;
+      rebuildTableFlat(); renderVirtual(true);
+    }
+    return;
+  }
   // Don't steal clicks that were actually text selections (rebuilding the
   // tbody would destroy the selection the user is making).
   if(window.getSelection&&window.getSelection().toString()) return;
@@ -2094,6 +2391,8 @@ def _render(data: dict[str, Any]) -> str:
       <label for="fClass">Class</label> <select id="fClass"></select>
     </span>
     <button id="clearFilters" hidden>Clear search</button>
+    <button id="tableExpandAll" hidden title="Expand all registry keys in the table">Expand all</button>
+    <button id="tableCollapseAll" hidden title="Collapse all registry keys in the table">Collapse all</button>
     <button id="visualBtn" aria-pressed="false" title="Toggle directory tree view (↑/↓ navigate, ←/→ collapse/expand, Enter syncs to table)">🌳 Visual</button>
   </div>
   <div class="tabs" id="tabs" role="tablist"><span class="stats" id="stats" aria-live="polite"></span></div>

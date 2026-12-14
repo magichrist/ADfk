@@ -106,6 +106,32 @@ class TestRealSystemSemantics(unittest.TestCase):
         self.assertEqual(computer.attributes["hostname"].decoded,
                          ["DESKTOP-S1QDA1J"])
 
+    def test_sam_user_binary_blobs_are_decoded(self):
+        objects = list(RegistryHiveExtractor().extract(REAL_SAM, {}))
+        user = next(o for o in objects
+                    if o.dn.endswith("Users\\000001F7"))  # DefaultAccount
+        f_lines = user.attributes["F"].decoded
+        self.assertTrue(any(str(line).startswith("Last logon:")
+                            for line in f_lines))
+        self.assertTrue(any(str(line).startswith("Account flags:")
+                            for line in f_lines))
+        v_lines = user.attributes["V"].decoded
+        self.assertIn("Account name: DefaultAccount", v_lines)
+        self.assertTrue(any("Comment:" in str(line) for line in v_lines))
+        sc_lines = user.attributes["SupplementalCredentials"].decoded
+        self.assertTrue(any("Protected blob:" in str(line)
+                            for line in sc_lines))
+
+    def test_sam_group_c_blob_is_decoded(self):
+        objects = list(RegistryHiveExtractor().extract(REAL_SAM, {}))
+        group = next(o for o in objects
+                     if o.dn.endswith("Aliases\\00000239"))
+        self.assertEqual(group.object_type, "local_group")
+        lines = group.attributes["C"].decoded
+        self.assertIn("Group: Cryptographic Operators", lines)
+        self.assertTrue(any("Comment:" in str(line) for line in lines))
+        self.assertTrue(any("Members:" in str(line) for line in lines))
+
     def test_parser_lsa_secret_contents_suppressed(self):
         objects = list(RegistryHiveExtractor().extract(REAL_SECURITY, {}))
         secret = next(o for o in objects if o.object_type == "lsa_secret"

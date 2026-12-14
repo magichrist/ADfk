@@ -46,6 +46,10 @@ from directory_extractor.decoders.registry_hive import (
 from directory_extractor.decoders.sam import (
     SamDatabase,
     SamError,
+    describe_group_c,
+    describe_supplemental_credentials,
+    describe_user_f,
+    describe_user_v,
     load_bootkey_for_siblings,
 )
 from directory_extractor.decoders.security_info import SecurityInfo
@@ -427,6 +431,33 @@ class RegistryHiveExtractor:
                 existing.raw.extend(attribute.raw)
                 existing.decoded.extend(attribute.decoded)
                 existing.binary = existing.binary or attribute.binary
+        if user is not None or group is not None:
+            # F/V/C/SupplementalCredentials are structures, not arbitrary
+            # blobs: replace the byte-preview decoded form with field
+            # summaries. Raw bytes remain in raw_attributes/JSON.
+            values = {v.name: v.data for v in key.values}
+            for value_name, describe in (
+                    ("F", describe_user_f),
+                    ("V", describe_user_v),
+                    ("C", describe_group_c),
+                    ("SupplementalCredentials",
+                     describe_supplemental_credentials)):
+                attr = attributes.get(value_name)
+                raw = values.get(value_name)
+                if attr is not None and raw is not None:
+                    try:
+                        attr.decoded = describe(raw)
+                    except Exception:  # never lose the account over a blob
+                        pass
+        if sam_db is not None and object_type == "domain_policy":
+            f_attr = attributes.get("F")
+            if f_attr is not None and sam_db.policy:
+                f_attr.decoded = [
+                    f"{name}: {value}"
+                    for name, value in sam_db.policy.items()]
+            v_attr = attributes.get("V")
+            if v_attr is not None and sam_db.domain_sid:
+                v_attr.decoded = [f"Domain SID: {sam_db.domain_sid}"]
         if key.timestamp:
             iso = filetime_to_iso(key.timestamp)
             if iso is not None:

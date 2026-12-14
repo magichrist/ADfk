@@ -1,6 +1,7 @@
 import base64
 import gzip
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -15,7 +16,8 @@ from directory_extractor.core.models import (
     ExtractionStats, SourceRef,
 )
 from directory_extractor.core.report_html import (
-    report_data_from_dir, write_report_html, write_report_html_from_dir,
+    _binary_summary, report_data_from_dir, write_report_html,
+    write_report_html_from_dir,
 )
 
 FIXTURE = Path(__file__).parent / "fixtures" / "basic.ldif"
@@ -41,6 +43,47 @@ def _result():
 
 
 class TestReportHtml(unittest.TestCase):
+    def test_binary_summary_decodes_known_shapes(self):
+        filetime = struct.pack("<Q", 133303645911235350)
+        self.assertEqual(_binary_summary(filetime, "LastUse")["kind"],
+                         "FILETIME")
+        self.assertTrue(_binary_summary(filetime)["decoded"].startswith("2023-"))
+        sid = bytes([1, 2]) + (5).to_bytes(6, "big") \
+            + struct.pack("<II", 21, 1001)
+        self.assertEqual(_binary_summary(sid)["kind"], "SID")
+        self.assertTrue(_binary_summary(sid)["decoded"].endswith("-1001"))
+        self.assertEqual(_binary_summary(struct.pack("<I", 42))["decoded"], 42)
+        self.assertEqual(
+            _binary_summary(struct.pack("<Q", 99))["kind"], "QWORD")
+        self.assertEqual(
+            _binary_summary("hello".encode("utf-16le"))["decoded"], "hello")
+        blob = _binary_summary(b"\x00" * 40, "Random")
+        self.assertEqual(blob["binary_bytes"], 40)
+        self.assertIn("preview", blob)
+        failure = _binary_summary(
+            struct.pack("<IIIIIII", 0, 0, 0, 1, 0, 2, 60000),
+            "FailureActions")
+        self.assertEqual(failure["kind"], "Service failure actions")
+        self.assertIn("Action 1: Reboot computer, delay 60000 ms",
+                      failure["decoded"])
+        sid = bytes([1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0])
+        descriptor = _binary_summary(
+            struct.pack("<BBHIIII", 1, 0, 0x8004, 20, 0, 0, 32)
+            + sid + struct.pack("<BBHI", 1, 0, 8, 0), "Security")
+        self.assertEqual(descriptor["kind"], "Security descriptor")
+        self.assertIn("Owner: S-1-5-18", descriptor["decoded"])
+        self.assertIn("DACL: 0 ACE(s)", descriptor["decoded"])
+        systemtime = _binary_summary(
+            struct.pack("<8H", 2023, 6, 0, 4, 15, 3, 13, 311),
+            "InstallTimeStamp")
+        self.assertEqual(systemtime["kind"], "SYSTEMTIME")
+        self.assertEqual(systemtime["decoded"],
+                         "2023-06-04 15:03:13.311")
+        cached = _binary_summary(b"\x00" * 168, "NL$1")
+        self.assertEqual(cached["kind"], "Cached logon record")
+        mac = _binary_summary(bytes.fromhex("001122AABBCC"), "PhysicalAddress")
+        self.assertEqual(mac["decoded"], "00:11:22:AA:BB:CC")
+
     def test_visual_tree_is_default_and_stats_share_tabs_row(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "report.html"
@@ -65,8 +108,19 @@ class TestReportHtml(unittest.TestCase):
         # List-valued attributes render one item per line in details.
         self.assertIn("function fmtLines(v)", html)
         self.assertIn("function cleanDetailText(s)", html)
+        self.assertIn("if(v.binary_bytes!==undefined)", html)
         self.assertIn('class="av-line"', html)
         self.assertIn("attrCellHtml(key,lastDetailAttrs[key],vm.dataset.open!==\"1\")", html)
+        # Long attribute names are capped and wrap; values keep the rest.
+        self.assertIn("width:170px;max-width:170px", html)
+        self.assertIn("overflow-wrap:anywhere", html)
+        self.assertIn("table-layout:fixed", html)
+        # Table view mirrors the registry hierarchy like regedit.
+        self.assertIn("function isHiveRec(rec)", html)
+        self.assertIn("function rebuildTableHierarchy()", html)
+        self.assertIn('class="table-toggle"', html)
+        self.assertIn('id="tableExpandAll"', html)
+        self.assertIn("setTableExpanded(true)", html)
 
     def test_html_embeds_data_and_escapes_script_breakout(self):
         result = _result()

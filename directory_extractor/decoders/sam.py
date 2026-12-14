@@ -17,6 +17,7 @@ explaining that the SYSTEM hive is required to decrypt hashes.
 from __future__ import annotations
 
 import hashlib
+import re
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -169,10 +170,104 @@ def parse_user_v(data: bytes) -> dict:
         "full_name": text(24, 28),
         "comment": text(36, 40),
         "user_comment": text(48, 52),
+        "home_directory": text(72, 76),
+        "home_directory_connect": text(84, 88),
+        "script_path": text(96, 100),
+        "profile_path": text(108, 112),
+        "workstations": text(120, 124),
+        "hours_allowed": text(132, 136),
         "lm_offset": _u32(data, 156), "lm_length": _u32(data, 160),
         "nt_offset": _u32(data, 168), "nt_length": _u32(data, 172),
         "data": data[204:],
     }
+
+
+def _iso_text(iso: str | None) -> str:
+    return iso.replace("T", " ").replace("Z", " UTC") if iso else "(unset)"
+
+
+def describe_user_f(data: bytes) -> list[str]:
+    """Human-readable lines for a USER_ACCOUNT_F blob."""
+    try:
+        account = parse_user_f(data)
+    except SamError as exc:
+        return [f"Unparseable USER_ACCOUNT_F ({exc})"]
+    lines: list[str] = []
+    for label, key in (("Last logon", "last_logon"),
+                       ("Password last set", "password_last_set")):
+        raw = account.get(key) or 0
+        lines.append(f"{label}: "
+                     + ("(never)" if raw == 0
+                        else _iso_text(filetime_to_iso(raw))))
+    expires = account.get("account_expires") or 0
+    lines.append("Account expires: "
+                 + ("never" if expires in (0, 0x7FFFFFFFFFFFFFFF)
+                    else _iso_text(filetime_to_iso(expires))))
+    lines.append("Account flags: "
+                 + (", ".join(account["account_flags"]) or "(none)"))
+    lines.append(f"Logon count: {account['logon_count']}")
+    lines.append(f"Invalid password count: {account['invalid_password_count']}")
+    return lines
+
+
+def describe_user_v(data: bytes) -> list[str]:
+    """Human-readable lines for a USER_ACCOUNT_V blob."""
+    try:
+        account = parse_user_v(data)
+    except SamError as exc:
+        return [f"Unparseable USER_ACCOUNT_V ({exc})"]
+    lines: list[str] = []
+    for label, key in (("Account name", "name"),
+                       ("Full name", "full_name"),
+                       ("Comment", "comment"),
+                       ("User comment", "user_comment"),
+                       ("Home directory", "home_directory"),
+                       ("Home drive", "home_directory_connect"),
+                       ("Logon script", "script_path"),
+                       ("Profile path", "profile_path"),
+                       ("Workstations", "workstations"),
+                       ("Logon hours", "hours_allowed")):
+        text = str(account.get(key) or "").rstrip("\x00").strip()
+        if text:
+            lines.append(f"{label}: {text}")
+    for label, key in (("LM", "lm_length"), ("NT", "nt_length")):
+        length = int(account.get(key) or 0)
+        if length:
+            style = "old-style" if length in (20,) else "new-style (AES)"
+            lines.append(f"{label} hash blob: {length} bytes, {style}")
+    lines.append(f"Credential data area: {len(account['data'])} bytes")
+    return lines
+
+
+def describe_supplemental_credentials(data: bytes) -> list[str]:
+    """Describe a protected SupplementalCredentials blob safely.
+
+    The contents are encrypted with LSA keys and cannot be decoded from
+    the SAM hive alone. Report size, header shape and any readable UTF-16
+    labels without exposing or guessing at the encrypted bytes.
+    """
+    if not data:
+        return ["Supplemental credentials: none"]
+    lines = [f"Protected blob: {len(data)} bytes"]
+    if len(data) >= 16:
+        a, b, c = struct.unpack_from("<HHI", data, 8)
+        lines.append(f"Header (raw values): {a}, {b}, {c}")
+    labels: list[str] = []
+    for match in _SUPPLEMENTAL_LABEL_RE.finditer(data):
+        try:
+            label = match.group().decode("utf-16le", errors="replace").strip()
+        except Exception:
+            continue
+        if label and label not in labels:
+            labels.append(label)
+    if labels:
+        lines.append("Embedded labels: " + ", ".join(labels[:8]))
+    else:
+        lines.append("Contents: encrypted (needs LSA keys); no readable labels")
+    return lines
+
+
+_SUPPLEMENTAL_LABEL_RE = re.compile(rb"(?:[ -~]\x00){4,}")
 
 
 _ACCOUNT_FLAG_BITS = (
@@ -280,6 +375,26 @@ def parse_group_c(data: bytes) -> tuple[str, list[str]]:
         members.append(decode_sid(data[offset:offset + sid_len]))
         offset += sid_len
     return name, members
+
+
+def describe_group_c(data: bytes) -> list[str]:
+    """Human-readable lines for a SAM group/user C blob."""
+    try:
+        name, members = parse_group_c(data)
+        comment_off, comment_len = _u32(data, 28), _u32(data, 32)
+        comment = data[52 + comment_off:52 + comment_off + comment_len].decode(
+            "utf-16le", errors="replace").rstrip("\x00")
+    except SamError as exc:
+        return [f"Unparseable SAM C record ({exc})"]
+    lines = [f"Group: {name}" if name else "Group: (unnamed)"]
+    if comment:
+        lines.append(f"Comment: {comment}")
+    lines.append(f"Members: {len(members)}")
+    for sid in members[:10]:
+        lines.append(f"  {sid}")
+    if len(members) > 10:
+        lines.append(f"  … and {len(members) - 10} more")
+    return lines
 
 
 @dataclass

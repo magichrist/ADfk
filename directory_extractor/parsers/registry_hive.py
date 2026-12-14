@@ -47,6 +47,7 @@ from directory_extractor.decoders.sam import (
     SamDatabase,
     SamError,
     describe_group_c,
+    describe_rxact,
     describe_supplemental_credentials,
     describe_user_f,
     describe_user_v,
@@ -458,6 +459,10 @@ class RegistryHiveExtractor:
             v_attr = attributes.get("V")
             if v_attr is not None and sam_db.domain_sid:
                 v_attr.decoded = [f"Domain SID: {sam_db.domain_sid}"]
+        if key.path and key.path[-1] == "RXACT":
+            attr = attributes.get("@")
+            if attr is not None and attr.raw:
+                attr.decoded = describe_rxact(attr.raw[0])
         if key.timestamp:
             iso = filetime_to_iso(key.timestamp)
             if iso is not None:
@@ -471,8 +476,10 @@ class RegistryHiveExtractor:
             # Generic registry keys are split Readable (intel-bearing
             # values) vs Malformed (binary/empty junk only) for the
             # visual tree; containers with no values count as Readable.
+            known_binary = key.path and key.path[-1] == "RXACT"
             attributes["readability"] = _semantic(
-                "readability", "Readable" if readable else "Malformed")
+                "readability",
+                "Readable" if readable or known_binary else "Malformed")
         return DirectoryObject(
             dn=dn,
             object_classes=["registryKey"],

@@ -239,6 +239,28 @@ def describe_user_v(data: bytes) -> list[str]:
     return lines
 
 
+def describe_rxact(data: bytes) -> list[str]:
+    """Describe an RXACT registry transaction-log value.
+
+    RXACT keys hold undo/redo information Windows uses while editing a
+    hive. The field layout is not publicly documented, so only the
+    version marker and raw u32 fields are reported.
+    """
+    lines = [
+        "Windows registry transaction (RXACT) metadata",
+        "Stores undo/redo information for edits to this hive; "
+        "field layout is undocumented.",
+    ]
+    words = [_u32(data, off) for off in range(0, len(data) - 3, 4)]
+    if words:
+        lines.append(f"Version marker: {words[0]}")
+        lines.append("Raw fields: "
+                     + ", ".join(str(word) for word in words))
+    else:
+        lines.append(f"Raw blob: {len(data)} bytes")
+    return lines
+
+
 def describe_supplemental_credentials(data: bytes) -> list[str]:
     """Describe a protected SupplementalCredentials blob safely.
 

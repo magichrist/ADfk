@@ -122,6 +122,18 @@ class TestRealSystemSemantics(unittest.TestCase):
         self.assertTrue(any("Protected blob:" in str(line)
                             for line in sc_lines))
 
+    def test_rxact_values_are_described(self):
+        for path in (REAL_SAM, REAL_SECURITY):
+            objects = list(RegistryHiveExtractor().extract(path, {}))
+            rxact = next(o for o in objects if o.dn.endswith("\\RXACT"))
+            lines = rxact.attributes["@"].decoded
+            self.assertIn("Windows registry transaction (RXACT) metadata",
+                          lines)
+            self.assertTrue(any("Raw fields:" in str(line)
+                                for line in lines))
+            self.assertEqual(rxact.attributes["readability"].decoded,
+                             ["Readable"])
+
     def test_sam_group_c_blob_is_decoded(self):
         objects = list(RegistryHiveExtractor().extract(REAL_SAM, {}))
         group = next(o for o in objects

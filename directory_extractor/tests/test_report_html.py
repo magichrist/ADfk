@@ -83,6 +83,12 @@ class TestReportHtml(unittest.TestCase):
         self.assertEqual(cached["kind"], "Cached logon record")
         mac = _binary_summary(bytes.fromhex("001122AABBCC"), "PhysicalAddress")
         self.assertEqual(mac["decoded"], "00:11:22:AA:BB:CC")
+        mixed = (b"\x01\x00\xff" + "SqlClient: pooled connections".encode("utf-16le")
+                 + b"\x00\x00\x80\x80")
+        embedded = _binary_summary(mixed, "Data0")
+        self.assertEqual(embedded["kind"], "Embedded text")
+        self.assertIn("Embedded text: SqlClient: pooled connections",
+                      embedded["decoded"])
 
     def test_visual_tree_is_default_and_stats_share_tabs_row(self):
         with tempfile.TemporaryDirectory() as tmp:

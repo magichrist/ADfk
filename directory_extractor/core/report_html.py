@@ -128,6 +128,33 @@ def _decode_security_descriptor(raw: bytes) -> list[str] | None:
     return lines if len(lines) > 1 else None
 
 
+def _extract_human_strings(raw: bytes) -> list[str]:
+    """Find readable ASCII/UTF-16LE strings inside a mixed binary blob.
+
+    Requires a run of at least four letters so random bytes in driver
+    config blobs do not get presented as meaningful text.
+    """
+    found: list[str] = []
+    seen: set[str] = set()
+    for pattern, encoding in (
+            (rb"(?:[ -~]\x00){6,}", "utf-16le"),
+            (rb"[ -~]{6,}", "ascii")):
+        for match in _re.finditer(pattern, raw):
+            try:
+                text = match.group().decode(encoding, errors="replace").strip()
+            except UnicodeDecodeError:
+                continue
+            if len(text) < 6 or not _re.search(r"[A-Za-z]{4,}", text):
+                continue
+            text = text[:120]
+            if text not in seen:
+                seen.add(text)
+                found.append(text)
+            if len(found) >= 8:
+                return found
+    return found
+
+
 def _decode_systemtime(raw: bytes) -> str | None:
     if len(raw) != 16:
         return None
@@ -212,6 +239,12 @@ def _binary_summary(raw: bytes, name: str = "") -> dict[str, Any]:
         if text is not None:
             summary.update(kind="Text", decoded=text)
             return summary
+    embedded = _extract_human_strings(raw)
+    if embedded:
+        summary.update(
+            kind="Embedded text",
+            decoded=[f"Embedded text: {text}" for text in embedded])
+        return summary
     summary["preview"] = "0x" + raw[:16].hex() + ("…" if len(raw) > 16 else "")
     return summary
 

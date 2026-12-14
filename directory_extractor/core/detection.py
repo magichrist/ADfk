@@ -9,6 +9,7 @@ from pathlib import Path
 AD_EXPLORER_MAGIC = b"win-ad-ob\x00"
 EVTX_MAGIC = b"ElfFile\x00"
 SQLITE_MAGIC = b"SQLite format 3\x00"
+REGF_MAGIC = b"regf"  # Windows registry hive (SAM/SYSTEM/SECURITY/...)
 HTML_DOCTYPE = b"<!doctype html"
 
 # BloodHound collection types (``meta.type`` of a ``{data, meta}`` JSON file).
@@ -261,6 +262,11 @@ def detect_source(source: Path, probe_bytes: int = 65536) -> DetectionResult:
     if head.startswith(SQLITE_MAGIC):
         return DetectionResult("sqlite_ldap", 0.9,
                                [f"magic {SQLITE_MAGIC!r} at offset 0"])
+    # Registry hives (SAM/SYSTEM/SECURITY and any regf file) likewise:
+    # signature only, never the (often extensionless) filename.
+    if head.startswith(REGF_MAGIC):
+        return DetectionResult("registry_hive", 1.0,
+                               [f"magic {REGF_MAGIC!r} at offset 0"])
     stripped = head[3:] if head.startswith(b"\xef\xbb\xbf") else head
     stripped = stripped.lstrip(b" \t\r\n")
     if stripped.lower().startswith(HTML_DOCTYPE):

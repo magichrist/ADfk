@@ -225,6 +225,8 @@ body.resizing{cursor:col-resize;user-select:none}
 .tk-computer{color:#f59e0b}
 .tk-record{color:#38bdf8}
 .tk-gpo{color:#2dd4bf}
+.tk-file{color:#fb7185}
+.tree-row.fileroot{background:#16283f;border-top:2px solid #fb7185;font-weight:600}
 .vmore{padding:0 8px;min-height:24px;font-size:11px;margin-left:6px}
 table{border-collapse:collapse;width:100%;table-layout:fixed}
 table.attr-table{table-layout:auto}
@@ -319,6 +321,9 @@ let tabCounts={objects:0,dns:0,events:0}, lastGoodTab=null;
 let visualMode = false, treeBuilt = false, treeRoot = null, treeFlat = [], treeSelectedId = null;
 let nodeSeq = 0, treeRafPending = false, treeByPath = new Map();
 let objectsFiltered = [], dnsFiltered = [], eventsFiltered = [], treeKind = "objects";
+// Multi-file collections get one visual root per source file (sam /
+// security / system, ...) so each file's tree stays separated.
+let treeFileRoots = false, treeFileLabels = [];
 let sidMap = new Map();
 const treeCache={};
 // Search scope strings are derived once per record/scope and reused; building
@@ -1031,6 +1036,11 @@ function renderDetail(rec,fmt){
 /* ---------- Directory tree visualizer ---------- */
 function splitDn(dn){
   if(!dn) return [];
+  // Registry-hive paths are backslash-separated, already root-first
+  // (sam\SAM\Domains\...) -- do NOT reverse them the way leaf-first
+  // DNs below need. Key names are plain segments (no "attr=value"
+  // RDNs) but may contain commas (e.g. display modes "1600,1200").
+  if(dn.indexOf("\\")>=0 && dn.indexOf("=")<0) return dn.split("\\");
   if(dn.indexOf("\\")<0) return dn.split(",").reverse();
   const parts=[]; let cur="", esc=false;
   for(const ch of (dn||"")){
@@ -1065,8 +1075,8 @@ function nodeKind(rdn,obj){
   if(obj){
     const ot=obj.object_type||"";
     if(ot==="gpo") return "gpo";
-    if(ot==="user") return "user";
-    if(ot==="group") return "group";
+    if(ot==="user"||ot==="local_user") return "user";
+    if(ot==="group"||ot==="local_group") return "group";
     if(ot==="computer") return "computer";
     const cs=obj.object_classes||[];
     // Exact "group" only: /group/i also matches groupPolicyContainer (GPOs).
@@ -1096,6 +1106,95 @@ function makeTreeNode(parent,key,label,kind,fmt,pk){
   }
   return child;
 }
+// Hive records are regrouped in visual mode under their source file
+// (sam / security / system) into analyst categories (Users, Services,
+// Network, USB devices, Shimcache, LSA Secrets, ...) instead of the raw
+// registry hierarchy. Non-hive records keep their DN tree.
+function visualParts(rec){
+  const t=rec.object_type||"";
+  const dn=String(rec.dn||"");
+  const isHive=dn.indexOf("\\")>=0&&dn.indexOf("=")<0;
+  const SEMANTIC={"local_user":1,"local_group":1,"domain_policy":1,
+    "windows_service":1,"driver":1,"network_interface":1,"usb_device":1,
+    "network_share":1,"shimcache_entry":1,"bam_entry":1,"lsa_secret":1,
+    "lsa_policy":1,"security_account":1,"cached_logons":1,"computer":1,
+    "lsa_config":1,"safeboot_group":1,"mounted_devices":1};
+  if(!isHive&&!SEMANTIC[t]) return null;
+  const file=rec.source&&rec.source.source_name?String(rec.source.source_name):"hive";
+  const leaf=dn.split("\\").pop()||dn;
+  const F=(label,key,kind)=>({key,label,kind:kind||"container"});
+  // Key matches rdnKey(fileName) so the hive-root object (dn == file
+  // name, handled by the plain path logic) merges into this same root.
+  const filePart=F(file,":"+file.toLowerCase(),"file");
+  const attr=(n)=>{const v=firstAttr(rec,n);return v==null?"":String(v);};
+  const nameOr=(n,fallback)=>attr(n)||fallback;
+  switch(t){
+    case "local_user":
+      return [filePart,F("Users","cat:users"),F(nameOr("sAMAccountName",leaf),"u:"+leaf.toLowerCase(),"user")];
+    case "local_group":
+      return [filePart,F("Groups","cat:groups"),F(nameOr("sAMAccountName",leaf),"g:"+leaf.toLowerCase(),"group")];
+    case "domain_policy":
+      return [filePart,F("Password Policy","cat:password-policy")];
+    case "windows_service":
+      return [filePart,F("Services","cat:services"),F(nameOr("serviceName",leaf),"s:"+leaf.toLowerCase(),"container")];
+    case "driver":
+      return [filePart,F("Drivers","cat:drivers"),F(nameOr("serviceName",leaf),"d:"+leaf.toLowerCase(),"container")];
+    case "network_interface":
+      return [filePart,F("Network","cat:network"),F(nameOr("ipAddress",leaf),"n:"+leaf.toLowerCase(),"container")];
+    case "usb_device":
+      return [filePart,F("USB devices","cat:usb"),F(nameOr("serialNumber",leaf),"usb:"+dn.toLowerCase(),"container")];
+    case "network_share":
+      return [filePart,F("Shares","cat:shares"),F(nameOr("shareName",leaf),"sh:"+leaf.toLowerCase(),"container")];
+    case "shimcache_entry":
+      return [filePart,F("Shimcache","cat:shimcache"),F(nameOr("executablePath",leaf),"sc:"+leaf.toLowerCase(),"record")];
+    case "bam_entry":
+      return [filePart,F("BAM","cat:bam"),F(nameOr("userSid","unknown"),"bamuser:"+nameOr("userSid","unknown").toLowerCase(),"container"),F(nameOr("executablePath",leaf),"bam:"+dn.toLowerCase(),"record")];
+    case "lsa_secret":
+      return [filePart,F("LSA Secrets","cat:lsa-secrets"),F(nameOr("secretName",leaf),"sec:"+leaf.toLowerCase(),"container")];
+    case "lsa_policy":
+      return [filePart,F("Security Policy","cat:security-policy"),F(nameOr("domainName","Policy"),"pol:main","domain")];
+    case "security_account":
+      return [filePart,F("Security Policy","cat:security-policy"),F("Accounts","pol:accounts"),F(nameOr("accountSid",leaf),"sa:"+leaf.toLowerCase(),"container")];
+    case "cached_logons":
+      return [filePart,F("Cached Logons","cat:cache")];
+    case "computer":
+      return [filePart,F("Machine","cat:machine"),F(nameOr("hostname",leaf),"pc:"+leaf.toLowerCase(),"computer")];
+    case "lsa_config":
+      return [filePart,F("Security","cat:security"),F("LSA (SYSTEM)","lsa:system","container")];
+    case "safeboot_group":
+      return [filePart,F("SafeBoot","cat:safeboot"),F(nameOr("safeBootGroup",leaf),"sb:"+leaf.toLowerCase(),"container")];
+    case "mounted_devices":
+      return [filePart,F("Mounted Devices","cat:mounted")];
+  }
+  if(isHive){
+    // Generic registry keys split into Readable (intel-bearing values)
+    // vs Malformed (binary/empty junk only), classified at parse time;
+    // older collections without the attribute fall back to inspecting
+    // the decoded values shipped in this payload.
+    let bucket=attr("readability");
+    if(bucket!=="Readable"&&bucket!=="Malformed"){
+      bucket="Malformed";
+      const bag=rec.attributes||{};
+      let hasValue=false;
+      for(const k of Object.keys(bag)){
+        if(k==="last_write_time") continue;
+        const vals=bag[k]||[];
+        for(const v of vals){
+          if(typeof v==="string"&&v.trim()) bucket="Readable";
+          else if(typeof v==="number") bucket="Readable";
+          else if(Array.isArray(v)&&v.some(x=>typeof x==="string"&&x.trim())) bucket="Readable";
+          if(v!==null&&v!==undefined&&v!=="") hasValue=true;
+        }
+      }
+      if(!hasValue) bucket="Readable";
+    }
+    const segs=splitDn(dn).filter((s,i)=>!(i===0&&s.toLowerCase()===file.toLowerCase()));
+    return [filePart,F("Registry","cat:registry"),
+            F(bucket,"cat:registry-"+bucket.toLowerCase())].concat(
+      segs.map(s=>({key:rdnKey(s),label:rdnLabel(s),kind:nodeKind(s,rec)})));
+  }
+  return null;
+}
 function buildTree(source,kind){
   const src=source||objects;
   const fmt=kind||"objects";
@@ -1105,6 +1204,22 @@ function buildTree(source,kind){
             kind:"root",depth:-1,expanded:true,parent:null,pathKey:""};
   nodeSeq=1; treeByPath=new Map();
   const rdnCache=new Map(), kindCache=new Map();
+  // Multi-file collections (e.g. sam + security + system hives merged
+  // into one report) get one root node per source file, so each file's
+  // tree stays separated instead of flattening into a single list.
+  // Single-file collections keep the plain DN tree unchanged.
+  const fileSet=new Set();
+  let hivePresent=false;
+  if(fmt==="objects"){
+    for(const rec of src){
+      const fl=rec&&rec.source&&rec.source.source_name?String(rec.source.source_name):"";
+      if(fl) fileSet.add(fl);
+      if(rec&&String(rec.dn||"").indexOf("\\")>=0
+         &&String(rec.dn||"").indexOf("=")<0) hivePresent=true;
+    }
+  }
+  treeFileLabels=(fileSet.size>1||hivePresent)?[...fileSet]:[];
+  treeFileRoots=treeFileLabels.length>0;
   for(const rec of src){
     let path;
     if(fmt==="dns"){
@@ -1119,7 +1234,12 @@ function buildTree(source,kind){
             {key:"p:"+prov.toLowerCase(),label:prov,kind:"ou"},
             {key:"e:"+id,label:id,kind:"record"}];
     } else {
-      path=splitDn(rec.dn||"").map(rdn=>{
+      const visual=visualParts(rec);
+      if(visual){
+        path=visual;
+      } else {
+      const segs=splitDn(rec.dn||"");
+      path=segs.map(rdn=>{
         let ent=rdnCache.get(rdn);
         if(!ent){ent={key:rdnKey(rdn),label:rdnLabel(rdn)};rdnCache.set(rdn,ent);}
         const ck=rdn+"|"+(rec.object_type||"");
@@ -1127,13 +1247,31 @@ function buildTree(source,kind){
         if(kind===undefined){kind=nodeKind(rdn,rec);kindCache.set(ck,kind);}
         return {key:ent.key,label:ent.label,kind};
       });
-      if(!path.length||(path.length===1&&!path[0].label.includes("="))){
+      const srcName=rec.source&&rec.source.source_name?String(rec.source.source_name):"";
+      const isFileSeg=srcName&&segs.length===1
+        &&String(segs[0]).trim().toLowerCase()===srcName.toLowerCase();
+      if(!path.length||(path.length===1&&!path[0].label.includes("=")&&!isFileSeg)){
         // Non-DN identifiers (BloodHound "NAME@DOMAIN", sqlite row ids,
         // empty DNs) would otherwise flatten into one misleading root list.
         const type=rec.object_type||"unknown", leaf=rec.dn||"(empty DN)";
         path=[{key:"nodn",label:"(no DN)",kind:"container"},
               {key:"nodntype:"+type,label:type,kind:"container"},
               {key:"nodnleaf:"+leaf.toLowerCase(),label:leaf,kind:nodeKind("",rec)}];
+      }
+      if(treeFileRoots){
+        // Separate this record under its source file's root node. Hive
+        // paths already start with the file name (sam\SAM\...), so that
+        // segment becomes the file root instead of being duplicated.
+        const fl=rec.source&&rec.source.source_name?String(rec.source.source_name):"";
+        if(fl&&fileSet.has(fl)){
+          const head=segs.length?String(segs[0]).trim():"";
+          if(head.toLowerCase()===fl.toLowerCase()&&path.length){
+            path[0]={key:path[0].key,label:fl,kind:"file"};
+          } else {
+            path.unshift({key:"file:"+fl.toLowerCase(),label:fl,kind:"file"});
+          }
+        }
+      }
       }
     }
     let node=treeRoot, pk="";
@@ -1144,12 +1282,13 @@ function buildTree(source,kind){
     node.objs.push(rec);
     if(fmt==="objects"&&path.length) node.kind=path[path.length-1].kind;
   }
-  // Badge semantics: for AD objects, objects attached to immediate child
-  // nodes only ("one level in"); excludes the node's own object. DNS/event
-  // trees group through intermediate nodes (zone/owner, channel/provider)
-  // that hold no records themselves, so badges there are subtree totals.
+  // Badge semantics: childObjCount is the total number of objects in
+  // this node's subtree (all levels below it), excluding the node's own
+  // objects. Intermediate container levels (e.g. DeviceClasses, file
+  // roots) hold no records themselves, so a one-level count would
+  // wrongly show 0 for them.
   (function count(n){
-    if(n.fmt==="objects"&&n.depth>=0){
+    if(n.fmt==="objects"&&n.depth>=0&&n.kind!=="file"){
       if(n.objs.length) n.kind=nodeKind(n.label,n.objs[0]);
       else{
         const a=(String(n.label).match(/^([^=]+)=/)||[])[1];
@@ -1164,16 +1303,10 @@ function buildTree(source,kind){
         .sort((x,y)=>natCmp(x.s,y.s)).map(x=>x.c)
       :[];
     n._vis=true; n._objs=n.objs;
-    if(n.fmt==="dns"||n.fmt==="events"){
-      let t=n.objs.length;
-      for(const c of n.children.values()) t+=count(c);
-      n.childObjCount=t-n.objs.length;
-      return t;
-    }
-    let total=0;
-    for(const c of n.children.values()){total+=c.objs.length;count(c);}
-    n.childObjCount=total;
-    return total;
+    let t=n.objs.length;
+    for(const c of n.children.values()) t+=count(c);
+    n.childObjCount=t-n.objs.length;
+    return t;
   })(treeRoot);
   treeBuilt=true;
   rebuildFlat();
@@ -1191,18 +1324,19 @@ function ensureTreeBuilt(){
   // whole tree from the filtered set on every keystroke cost ~200ms at 30k.
   const kind=treeTabKind();
   if(treeBuilt&&treeKind!==kind){
-    treeCache[treeKind]={root:treeRoot,byPath:treeByPath,flat:treeFlat,seq:nodeSeq,sel:treeSelectedId};
+    treeCache[treeKind]={root:treeRoot,byPath:treeByPath,flat:treeFlat,seq:nodeSeq,sel:treeSelectedId,fileRoots:treeFileRoots,fileLabels:treeFileLabels};
     const cached=treeCache[kind];
     if(cached){
       treeRoot=cached.root; treeByPath=cached.byPath; treeFlat=cached.flat;
       nodeSeq=cached.seq; treeSelectedId=cached.sel; treeKind=kind;
+      treeFileRoots=!!cached.fileRoots; treeFileLabels=cached.fileLabels||[];
     } else {
       buildTree(treeFullForTab(),kind);
-      treeCache[kind]={root:treeRoot,byPath:treeByPath,flat:treeFlat,seq:nodeSeq,sel:treeSelectedId};
+      treeCache[kind]={root:treeRoot,byPath:treeByPath,flat:treeFlat,seq:nodeSeq,sel:treeSelectedId,fileRoots:treeFileRoots,fileLabels:treeFileLabels};
     }
   } else if(!treeBuilt){
     buildTree(treeFullForTab(),kind);
-    treeCache[kind]={root:treeRoot,byPath:treeByPath,flat:treeFlat,seq:nodeSeq,sel:treeSelectedId};
+    treeCache[kind]={root:treeRoot,byPath:treeByPath,flat:treeFlat,seq:nodeSeq,sel:treeSelectedId,fileRoots:treeFileRoots,fileLabels:treeFileLabels};
   }
   applyTreeFilter();
 }
@@ -1214,14 +1348,15 @@ function applyTreeFilter(){
       for(const rec of n.objs) if(rec._m===applyGen) list.push(rec);
     }
     n._objs=list;
-    let vis=list.length>0, childLevel=0, subtree=list.length;
+    let vis=list.length>0, subtree=list.length;
     for(const c of n.children.values()){
       subtree+=mark(c);
       if(c._vis) vis=true;
-      childLevel+=c._objs.length;
     }
     n._vis=vis;
-    n.childObjCount=(n.fmt==="dns"||n.fmt==="events")?subtree-list.length:childLevel;
+    // Badge = objects in the whole subtree below this node (not just
+    // the immediate child level), matching buildTree's count().
+    n.childObjCount=subtree-list.length;
     return subtree;
   })(treeRoot);
 }
@@ -1241,7 +1376,10 @@ function sortedChildren(node){
 function rebuildFlat(){
   treeFlat=[];
   const stack=[];
-  for(const c of sortedChildren(treeRoot)) if(c._vis!==false) stack.push(c);
+  // Seed in reverse so LIFO pop yields sorted order at the root too
+  // (multi-file roots: sam before security before system).
+  const roots=sortedChildren(treeRoot);
+  for(let i=roots.length-1;i>=0;i--) if(roots[i]._vis!==false) stack.push(roots[i]);
   while(stack.length){
     const node=stack.pop();
     if(node._vis===false) continue;
@@ -1284,7 +1422,7 @@ function renderTreeVirtual(){
   for(let i=start;i<end;i++){
     const node=treeFlat[i].node;
     const row=document.createElement("div");
-    row.className="tree-row"+(i%2?" odd":"")+(node.id===treeSelectedId?" selected":"");
+    row.className="tree-row"+(i%2?" odd":"")+(node.id===treeSelectedId?" selected":"")+(node.kind==="file"?" fileroot":"");
     row.dataset.idx=i; row.style.top=(i*rowH)+"px";
     const kids=node.children.size;
     row.setAttribute("role","treeitem");
@@ -1292,11 +1430,11 @@ function renderTreeVirtual(){
     if(kids) row.setAttribute("aria-expanded",node.expanded?"true":"false");
     row.innerHTML=`<span class="tw" style="width:${node.depth*18}px"></span>`+
       `<span class="toggle${kids?"":" leaf"}">${kids?(node.expanded?"▾":"▸"):"·"}</span>`+
-      `<span class="ico tk-${node.kind}">${node.kind==="domain"?"◉":node.kind==="ou"?"▣":node.kind==="user"?"●":node.kind==="group"?"◍":node.kind==="computer"?"▤":node.kind==="gpo"?"❖":"◆"}</span>`+
+      `<span class="ico tk-${node.kind}">${node.kind==="file"?"▦":node.kind==="domain"?"◉":node.kind==="ou"?"▣":node.kind==="user"?"●":node.kind==="group"?"◍":node.kind==="computer"?"▤":node.kind==="gpo"?"❖":"◆"}</span>`+
       `<span class="tlabel">${esc(node.label)}</span>`+
       ((node._objs||node.objs).length?`<span class="tmeta">${esc(nodeMeta(node))}</span>`:"")+
-      // Objects inside one level = objects attached to immediate child nodes.
-      `<span class="objcount${node.childObjCount?"":" zero"}" title="${node.childObjCount} object(s) one level inside">${node.childObjCount}</span>`;
+      // Badge = total objects in this node's subtree (all levels inside).
+      `<span class="objcount${node.childObjCount?"":" zero"}" title="${node.childObjCount} object(s) inside">${node.childObjCount}</span>`;
     frag.appendChild(row);
   }
   els.treeInner.replaceChildren(frag);
@@ -1309,7 +1447,7 @@ function showTreeSelection(){
   const list=node._objs||node.objs;
   const cap=detailShowAll?list.length:40;
   if(list.length>1){
-    let html=`<h3>${esc(node.label)}</h3><div class="meta">level: ${node.depth} · ${list.length} records at this node · objects (one level in): ${node.childObjCount}</div><h4>Records</h4>`;
+    let html=`<h3>${esc(node.label)}</h3><div class="meta">level: ${node.depth} · ${list.length} records at this node · objects inside: ${node.childObjCount}</div><h4>Records</h4>`;
     html+=list.slice(0,cap).map((rec,i)=>{
       const txt=node.fmt==="dns"?(esc(rec.owner||"")+" "+esc(rec.type||"")+" "+esc(rdataText(rec.rdata,rec.type)))
         :node.fmt==="events"?(esc(rec.event_id==null?"?":rec.event_id)+" · "+esc(fmtTime(rec.timestamp))+" · "+esc(rec.channel||""))
@@ -1323,7 +1461,7 @@ function showTreeSelection(){
   if(node.objs.length){showDetail(node.objs[0],node.fmt||"objects");return;}
   const path=[];
   for(let p=node;p&&p!==treeRoot;p=p.parent) path.unshift(p.label);
-  let html=`<h3>${esc(node.label)}</h3><div class="meta">level: ${node.depth} · child nodes: ${node.children.size} · objects (one level in): ${node.childObjCount} · own objects: ${list.length} · path: ${esc(path.join(" › "))}</div>`;
+  let html=`<h3>${esc(node.label)}</h3><div class="meta">level: ${node.depth} · child nodes: ${node.children.size} · objects inside: ${node.childObjCount} · own objects: ${list.length} · path: ${esc(path.join(" › "))}</div>`;
   if(node.children.size){
     const kids=sortedChildren(node);
     html+="<h4>Child nodes</h4>"+kids.slice(0,cap)
@@ -1350,7 +1488,7 @@ function showToast(msg){
   clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>els.toast.classList.remove("show"),3200);
 }
-function goToPathKey(pk,display){
+function goToPathKey(pk,display,silent){
   let node=treeByPath.get(pk);
   if(!node){
     // Longest matching prefix when the exact leaf is not in the collection.
@@ -1360,7 +1498,7 @@ function goToPathKey(pk,display){
       if(treeByPath.has(k)){node=treeByPath.get(k);break;}
     }
   }
-  if(!node){showToast("Target node not in this collection: "+(display||pk));return false;}
+  if(!node){if(!silent)showToast("Target node not in this collection: "+(display||pk));return false;}
   const wasFilteredOut=node._vis===false;
   for(let p=node;p&&p!==treeRoot;p=p.parent){p.expanded=true;p._vis=true;}
   rebuildFlat();
@@ -1371,20 +1509,55 @@ function goToPathKey(pk,display){
   if(wasFilteredOut) showToast("Target is outside the current filter: "+(display||pk));
   return true;
 }
-function goToDn(dn){
-  return goToPathKey(splitDn(dn).map(rdnKey).join("|"),dn);
+function goToDn(dn,fileLabel){
+  const segs=splitDn(dn||"");
+  const keys=segs.map(rdnKey).join("|");
+  if(treeFileRoots){
+    // Hive objects live under visual category paths; a bare DN can
+    // still resolve through the generic Registry category.
+    const vparts=visualParts({dn:dn,object_type:"registry_key",
+      attributes:{},source:{source_name:segs.length?String(segs[0]):""}});
+    if(vparts){
+      const vpk=vparts.map(p=>p.key).join("|");
+      if(treeByPath.has(vpk)&&goToPathKey(vpk,dn,true)) return true;
+    }
+    // In multi-file trees each path sits under its file root; try the
+    // caller's file first, then the plain path (hives already start
+    // with the file name), then any other file root.
+    const head=segs.length?String(segs[0]).trim().toLowerCase():"";
+    const fl=fileLabel?String(fileLabel):"";
+    if(fl&&head!==fl.toLowerCase()
+       &&goToPathKey("file:"+fl.toLowerCase()+"|"+keys,dn,true)) return true;
+    if(goToPathKey(keys,dn,true)) return true;
+    for(const label of treeFileLabels){
+      if(head===label.toLowerCase()) continue;
+      if(fl&&label.toLowerCase()===fl.toLowerCase()) continue;
+      if(goToPathKey("file:"+label.toLowerCase()+"|"+keys,dn,true)) return true;
+    }
+    showToast("Target node not in this collection: "+dn);
+    return false;
+  }
+  return goToPathKey(keys,dn);
+}
+function goToVisual(rec){
+  const parts=visualParts(rec);
+  if(!parts) return false;
+  const pk=parts.map(p=>p.key).join("|");
+  if(!treeByPath.has(pk)) return false;
+  return goToPathKey(pk,rec.dn||"");
 }
 function followRelation(target){
-  let dn=relDn(target);
+  let dn=relDn(target), fileLabel="", bySid=null;
   if(!dn){
     // BloodHound relationships reference SIDs, not DNs.
-    const bySid=sidMap.get(String(target||"").trim());
-    if(bySid) dn=bySid.dn;
+    bySid=sidMap.get(String(target||"").trim());
+    if(bySid){dn=bySid.dn;fileLabel=(bySid.source&&bySid.source.source_name)||"";}
   }
   if(!dn){showToast("Target not in this collection: "+String(target||""));return;}
   if(!visualMode) setVisual(true);
   if(!treeBuilt) ensureTreeBuilt();
-  goToDn(dn);
+  if(bySid&&goToVisual(bySid)) return;
+  goToDn(dn,fileLabel);
 }
 function showInTree(rec,fmt){
   const f=fmt||tab;
@@ -1395,7 +1568,7 @@ function showInTree(rec,fmt){
   } else if(f==="events"){
     goToPathKey("c:"+(rec.channel||"(no channel)").toLowerCase()+"|p:"+(rec.provider||"(no provider)").toLowerCase()+"|e:Event "+(rec.event_id==null?"?":rec.event_id),rec.channel||"");
   } else {
-    goToDn(rec.dn||"");
+    if(!goToVisual(rec)) goToDn(rec.dn||"", (rec.source&&rec.source.source_name)||"");
   }
 }
 function showInTable(rec,fmt){
@@ -1858,6 +2031,7 @@ def _render(data: dict[str, Any]) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>__TITLE__</title>
 <style>__CSS__</style>
 </head>

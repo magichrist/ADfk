@@ -268,7 +268,10 @@ class SystemInfo:
         if session is not None:
             renames = _multi(session, "PendingFileRenameOperations")
             if renames:
-                comp["pendingFileRenames"] = renames
+                # Values are NT device paths like "\??\C:\..."; drop
+                # the "\??\" namespace prefix for readable output.
+                comp["pendingFileRenames"] = [
+                    r.replace("\\??\\", "") for r in renames]
             boot_execute = _multi(session, "BootExecute")
             if boot_execute:
                 comp["bootExecute"] = boot_execute

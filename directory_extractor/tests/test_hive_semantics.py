@@ -66,6 +66,9 @@ class TestRealSystemSemantics(unittest.TestCase):
         self.assertIsNotNone(info)
         self.assertEqual(info.computer["hostname"], "DESKTOP-S1QDA1J")
         self.assertEqual(info.computer["activeControlSet"], "ControlSet001")
+        self.assertNotIn("\\??\\", str(info.computer.get("pendingFileRenames", [])))
+        self.assertTrue(any(
+            r.startswith("C:\\") for r in info.computer["pendingFileRenames"]))
         self.assertGreater(len(info.services), 600)
         drivers = [s for s in info.services.values() if s.is_driver]
         self.assertGreater(len(drivers), 100)

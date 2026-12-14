@@ -175,7 +175,7 @@ def write_report_html_from_dir(target: Path, path: Path) -> Path:
 _CSS = """
 :root{--bg:#0b0e14;--panel:#121824;--panel2:#161e2e;--border:#273042;--text:#e8eaed;--muted:#8b94a6;--accent:#38bdf8;--mono:ui-monospace,Menlo,Consolas,monospace}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:13px;line-height:1.5}
+body{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:13px;line-height:1.5;display:flex;flex-direction:column;height:100vh}
 header{background:var(--panel);border-bottom:1px solid var(--border);padding:10px 14px}
 h1{font-size:15px;color:var(--accent)}
 .sub{color:var(--muted);font-size:12px;margin-top:2px}
@@ -189,21 +189,21 @@ button.active{border-color:var(--accent);color:var(--accent)}
 label{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase}
 .chk{display:inline-flex;gap:4px;align-items:center;font-size:11.5px;cursor:pointer}
 .chk input{accent-color:var(--accent)}
-.tabs{display:flex;gap:6px;margin-top:8px}
-.stats{color:var(--muted);font-size:11.5px;margin:8px 2px}
-.main{display:flex;gap:0;padding:0 14px 14px}
+.tabs{display:flex;gap:6px;margin-top:8px;align-items:center;flex-wrap:wrap}
+.stats{color:var(--muted);font-size:11.5px;margin:0 2px 0 auto;white-space:nowrap}
+.main{display:flex;gap:0;padding:0 14px 14px;flex:1 1 auto;min-height:0}
 .divider{flex:0 0 10px;cursor:col-resize;position:relative;z-index:2}
 .divider::after{content:"";position:absolute;left:4px;top:0;bottom:0;width:2px;background:var(--border);border-radius:2px;transition:background .15s}
 .divider:hover::after,.divider.dragging::after{background:var(--accent);width:3px;left:3.5px}
 body.resizing{cursor:col-resize;user-select:none}
-.tablewrap{flex:1 1 auto;overflow:auto;border:1px solid var(--border);border-radius:8px;max-height:calc(100vh - 210px)}
-.tree-panel{flex:1 1 auto;display:flex;flex-direction:column;min-width:0}
+.tablewrap{flex:1 1 auto;overflow:auto;border:1px solid var(--border);border-radius:8px;max-height:calc(100vh - 182px)}
+.tree-panel{flex:1 1 auto;display:flex;flex-direction:column;min-width:0;min-height:0}
 .tree-panel.hidden{display:none}
 .tree-tools{display:flex;gap:6px;align-items:center;padding:4px 10px;border:1px solid var(--border);border-bottom:0;border-radius:8px 8px 0 0;background:var(--panel2)}
 .tree-tools .tcount{margin-left:auto;color:var(--muted);font-size:11.5px}
-.treewrap{flex:1 1 auto;overflow:auto;border:1px solid var(--border);border-radius:0 0 8px 8px;max-height:calc(100vh - 244px);background:#0d1320}
+.treewrap{flex:1 1 auto;overflow:auto;border:1px solid var(--border);border-radius:0 0 8px 8px;min-height:0;background:#0d1320}
 .tree-inner{position:relative;width:100%}
-.tree-row{position:absolute;left:0;right:0;height:30px;display:flex;align-items:center;gap:4px;padding:0 10px;white-space:nowrap;font-size:12.5px;border-top:1px solid rgba(39,48,66,.6);user-select:none}
+.tree-row{position:absolute;left:0;right:0;height:24px;display:flex;align-items:center;gap:4px;padding:0 10px;white-space:nowrap;font-size:12px;border-top:1px solid rgba(39,48,66,.6);user-select:none}
 .tree-row.odd{background:rgba(255,255,255,.015)}
 .tree-row:hover{background:rgba(56,189,248,.06)}
 .tree-row.selected,.tree-row.selected:hover{background:#1e3a5f;box-shadow:inset 3px 0 0 var(--accent)}
@@ -245,7 +245,7 @@ tbody tr.vspacer td{padding:0!important;border:0!important;line-height:0;font-si
 .mono{font-family:var(--mono);font-size:12px}
 .nowrap{white-space:nowrap}
 td.dn{font-weight:600}
-.detail{flex:0 0 var(--detail-w,480px);min-width:260px;max-width:72vw;overflow:auto;border:1px solid var(--border);border-radius:8px;background:var(--panel);padding:14px;max-height:calc(100vh - 210px)}
+.detail{flex:0 0 var(--detail-w,480px);min-width:260px;max-width:72vw;overflow:auto;border:1px solid var(--border);border-radius:8px;background:var(--panel);padding:14px;max-height:none;align-self:stretch}
 header{position:relative}
 .toolbar select{max-width:170px}
 #scope{max-width:140px}
@@ -258,6 +258,9 @@ table.attr-table td{border-top:1px solid var(--border);padding:5px 8px;vertical-
 table.attr-table tbody tr:nth-child(even) td{background:rgba(255,255,255,.02)}
 table.attr-table td.ak{font-family:var(--mono);font-size:11.5px;color:var(--accent);width:38%;word-break:break-word}
 table.attr-table td.av{white-space:pre-wrap;word-break:break-word}
+.av-line{white-space:pre-wrap;word-break:break-word;padding:1px 0}
+.av-line+.av-line{border-top:1px dotted var(--border)}
+.av-more{color:var(--muted);font-size:11px;padding-top:3px}
 table.attr-table td.av.empty{color:var(--muted)}
 .rel{padding:5px 10px;border-radius:6px;background:var(--panel2);margin-bottom:4px;font-size:12.5px;word-break:break-word}
 .rel .kind{color:var(--accent);font-weight:700}
@@ -283,6 +286,7 @@ button.rel:hover{border-color:var(--accent)}
 pre{background:#0d1320;border:1px solid var(--border);border-radius:6px;padding:8px;font-size:11.5px;overflow:auto;white-space:pre-wrap;word-break:break-word}
 .empty-box{color:var(--muted);text-align:center;padding:30px 10px}
 @media (max-width:1250px){
+  body{height:auto;min-height:100vh}
   .main{flex-direction:column}
   .divider{display:none}
   .detail{flex:0 0 auto;width:100%!important;max-width:none;max-height:45vh;margin-top:10px}
@@ -310,8 +314,8 @@ let sortKey = null, sortDir = 1, selectedIdx = null, currentFiltered = [];
 // Virtualization: only rows inside the viewport (plus a small overscan) are
 // inserted into the DOM. A 3000+ object report stays responsive because
 // scrolling and arrow-key navigation never rebuild more than ~40 rows.
-const ROW_H_DEFAULT = 30, OVERSCAN = 8;
-let rowH = ROW_H_DEFAULT, rafPending = false, colCount = 0;
+const ROW_H_DEFAULT = 24, OVERSCAN = 6;
+let rowH = ROW_H_DEFAULT, treeRowH = ROW_H_DEFAULT, rafPending = false, colCount = 0;
 let queryText = "", queryTerms = [], regexCache = {};
 let curCaseSensitive=false, curRegex=false, curScope="all", curFType="", curFClass="";
 let highlightPatterns=[], unknownFields=[], applyGen=0;
@@ -464,7 +468,9 @@ function tabLabel(id,filtered){
     ?` (${filtered}/${total})`:` (${total})`);
 }
 function buildTabs(){
-  els.tabs.innerHTML="";
+  // Keep the stats element inside the tabs row (re-append rather than
+  // wiping #tabs) so it occupies no extra line of vertical space.
+  const buttons=[];
   for(const [id,label] of TAB_DEFS){
     const b=document.createElement("button");
     b.dataset.tab=id;
@@ -474,8 +480,9 @@ function buildTabs(){
     // Visual mode follows the active tab; apply() rebuilds the tree source.
     b.onclick=()=>{tab=id;sortKey=null;sortDir=1;selectedIdx=null;buildTabs();buildHeader();apply();};
     if(rowsFor(id).length===0&&id!==tab) b.disabled=true;
-    els.tabs.appendChild(b);
+    buttons.push(b);
   }
+  els.tabs.replaceChildren(...buttons, els.stats);
   $("fGroup").style.display = tab==="objects" ? "" : "none";
 }
 function cachedFields(rec,forTab){
@@ -973,24 +980,50 @@ function fmtVal(v){
   return fmtTime(v);
 }
 let lastDetailAttrs=null, lastDetailRec=null, lastDetailFmt=null;
+// Multi-valued attributes (pending renames, DNS lists, privileges,
+// members, ...) are shown one item per line instead of a single
+// comma-joined run that is unreadable in the narrow detail panel.
+function cleanDetailText(s){
+  // Strip the Windows "\??\" device-namespace prefix from paths.
+  return String(s).replace(/\\\?\?\\/g,"");
+}
+function fmtLines(v){
+  if(Array.isArray(v)){
+    const out=[];
+    for(const item of v){
+      if(Array.isArray(item)||(item&&typeof item==="object")) out.push(...fmtLines(item));
+      else{const s=cleanDetailText(fmtVal(item)); if(s!=="") out.push(s);}
+    }
+    return out.length?out:["(empty)"];
+  }
+  if(v&&typeof v==="object")
+    return Object.entries(v).map(([k2,val])=>k2+": "+cleanDetailText(fmtVal(val)));
+  const s=cleanDetailText(fmtVal(v));
+  return s===""?["(empty)"]:[s];
+}
+function attrCellHtml(name,value,open){
+  const lines=fmtLines(value);
+  const limit=12, charLimit=600, full=lines.join("\n");
+  const render=list=>list.map(l=>'<div class="av-line">'+esc(l)+'</div>').join("");
+  if(lines.length<=limit&&full.length<=charLimit)
+    return '<td class="av">'+render(lines)+'</td>';
+  const shown=open?lines:lines.slice(0,limit);
+  let html='<td class="av">'+render(shown);
+  if(!open&&lines.length>limit)
+    html+='<div class="av-more">… '+(lines.length-limit)+' more item(s)</div>';
+  html+=' <button class="vmore" type="button" data-attr="'+esc(name)+'"'
+      +(open?' data-open="1"':'')+'>'+(open?"show less":"show more")+'</button></td>';
+  return html;
+}
 function attrBlocks(attrs){
-  // Two-column detail table: attribute name | value (default layout).
-  // Very long values (SYSVOL file inventories, nested BH blobs) collapse
-  // behind a "show more" toggle; the full text is recomputed on expand
-  // instead of being embedded hidden in the DOM.
+  // Two-column detail table: attribute name | value. Lists get one
+  // line per item; very long ones collapse behind "show more".
   lastDetailAttrs=attrs||{};
   let html='<table class="attr-table"><tbody>';
   const keys=Object.keys(attrs||{}).sort();
   if(!keys.length) html+='<tr><td class="av empty" colspan="2">(no attributes)</td></tr>';
   for(const k of keys){
-    let txt=fmtVal(attrs[k]);
-    if(/^\d+$/.test(txt)&&["aces","matchesrules"].includes(k.toLowerCase())) txt+=" (count)";
-    let cell;
-    if(!txt) cell='<td class="av empty">(empty)</td>';
-    else if(txt.length>400)
-      cell=`<td class="av"><span class="vshort">${esc(txt.slice(0,400))} …</span> <button class="vmore" type="button" data-attr="${esc(k)}">show more</button></td>`;
-    else cell=`<td class="av">${esc(txt)}</td>`;
-    html+=`<tr><td class="ak">${esc(k)}</td>`+cell+`</tr>`;
+    html+='<tr><td class="ak">'+esc(k)+'</td>'+attrCellHtml(k,attrs[k],false)+'</tr>';
   }
   html+="</tbody></table>";
   return html;
@@ -1099,8 +1132,10 @@ function treeSourceForTab(){
 function makeTreeNode(parent,key,label,kind,fmt,pk){
   let child=parent.children.get(key);
   if(!child){
+    // Default: expand level 1 (the per-file roots) only; deeper levels
+    // stay collapsed until the user opens them.
     child={id:"n"+(nodeSeq++),label,objs:[],children:new Map(),childObjCount:0,
-           kind,depth:parent.depth+1,expanded:parent.depth<=0,parent,pathKey:pk,fmt};
+           kind,depth:parent.depth+1,expanded:parent.depth<0,parent,pathKey:pk,fmt};
     parent.children.set(key,child);
     treeByPath.set(pk,child);
   }
@@ -1397,7 +1432,7 @@ function ensureTreeSelection(){
     treeSelectedId=treeFlat.length?treeFlat[0].node.id:null;
 }
 function ensureTreeVisible(i){
-  const v=els.treeWrap, top=i*rowH, bottom=top+rowH;
+  const v=els.treeWrap, top=i*treeRowH, bottom=top+treeRowH;
   if(top<v.scrollTop) v.scrollTop=top;
   else if(bottom>v.scrollTop+v.clientHeight) v.scrollTop=bottom-v.clientHeight;
 }
@@ -1415,15 +1450,15 @@ function renderTreeVirtual(){
     els.treeInner.innerHTML='<div class="empty-box" style="padding-top:24px">'+(total?"No matching records.":"No "+esc(treeKind)+" records in this collection.")+'<br><button type="button" class="vmore clearbtn">Clear search &amp; filters</button></div>';
     return;
   }
-  els.treeInner.style.height=(treeFlat.length*rowH)+"px";
-  const start=Math.max(0,Math.floor(v.scrollTop/rowH)-OVERSCAN);
-  const end=Math.min(treeFlat.length,start+Math.ceil(v.clientHeight/rowH)+OVERSCAN*2);
+  els.treeInner.style.height=(treeFlat.length*treeRowH)+"px";
+  const start=Math.max(0,Math.floor(v.scrollTop/treeRowH)-OVERSCAN);
+  const end=Math.min(treeFlat.length,start+Math.ceil(v.clientHeight/treeRowH)+OVERSCAN*2);
   const frag=document.createDocumentFragment();
   for(let i=start;i<end;i++){
     const node=treeFlat[i].node;
     const row=document.createElement("div");
     row.className="tree-row"+(i%2?" odd":"")+(node.id===treeSelectedId?" selected":"")+(node.kind==="file"?" fileroot":"");
-    row.dataset.idx=i; row.style.top=(i*rowH)+"px";
+    row.dataset.idx=i; row.style.top=(i*treeRowH)+"px";
     const kids=node.children.size;
     row.setAttribute("role","treeitem");
     row.setAttribute("aria-selected",node.id===treeSelectedId?"true":"false");
@@ -1504,7 +1539,7 @@ function goToPathKey(pk,display,silent){
   rebuildFlat();
   treeSelectedId=node.id; detailShowAll=false;
   const i=treeIndex();
-  if(i>=0) els.treeWrap.scrollTop=Math.max(0,i*rowH-Math.floor(els.treeWrap.clientHeight/2));
+  if(i>=0) els.treeWrap.scrollTop=Math.max(0,i*treeRowH-Math.floor(els.treeWrap.clientHeight/2));
   renderTreeVirtual(); showTreeSelection();
   if(wasFilteredOut) showToast("Target is outside the current filter: "+(display||pk));
   return true;
@@ -1636,10 +1671,9 @@ els.detail.addEventListener("click",(e)=>{
   }
   const vm=e.target.closest(".vmore");
   if(vm){
-    const td=vm.closest("td"), span=td.querySelector(".vshort"), key=vm.dataset.attr;
-    const full=lastDetailAttrs&&key in lastDetailAttrs?fmtVal(lastDetailAttrs[key]):"";
-    if(vm.dataset.open){span.textContent=full.slice(0,400)+" …";vm.dataset.open="";vm.textContent="show more";}
-    else{span.textContent=full;vm.dataset.open="1";vm.textContent="show less";}
+    const td=vm.closest("td"), key=vm.dataset.attr;
+    if(td&&lastDetailAttrs&&key in lastDetailAttrs)
+      td.outerHTML=attrCellHtml(key,lastDetailAttrs[key],vm.dataset.open!=="1");
     return;
   }
   const mb=e.target.closest(".morebtn");
@@ -1688,7 +1722,7 @@ function toggleTreeRow(i){
   if(!node.children.size) return;
   node.expanded=!node.expanded;
   rebuildFlat(); treeSelectedId=node.id; detailShowAll=false;
-  els.treeWrap.scrollTop=Math.min(els.treeWrap.scrollTop,Math.max(0,(i-3)*rowH));
+  els.treeWrap.scrollTop=Math.min(els.treeWrap.scrollTop,Math.max(0,(i-3)*treeRowH));
   renderTreeVirtual(); showTreeSelection();
 }
 function selectTreeRow(i){
@@ -1807,7 +1841,7 @@ document.addEventListener("keydown",(e)=>{
     }
     if(e.key==="Home"||e.key==="End"||e.key==="PageDown"||e.key==="PageUp"){
       e.preventDefault(); if(!treeFlat.length)return;
-      const page=Math.max(1,Math.floor(els.treeWrap.clientHeight/rowH)-1);
+      const page=Math.max(1,Math.floor(els.treeWrap.clientHeight/treeRowH)-1);
       let i=treeIndex();
       if(e.key==="Home") i=0;
       else if(e.key==="End") i=treeFlat.length-1;
@@ -1903,7 +1937,8 @@ function syncHash(){
   if(els.q&&els.q.value)p.set("q",els.q.value);
   if(tab!=="objects")p.set("tab",tab);
   if(sortKey){p.set("sort",sortKey);p.set("dir",String(sortDir));}
-  if(visualMode)p.set("view","tree");
+  // Visual mode is the default, so persist the explicit table opt-out.
+  p.set("view",visualMode?"tree":"table");
   const h=p.toString();
   try{history.replaceState(null,"",h?"#"+h:location.pathname+location.search);}catch(e){}
 }
@@ -1957,7 +1992,8 @@ async function boot(){
       if(ht&&(ht==="dns"||ht==="events")&&rowsFor(ht).length) tab=ht;
       const hs=hp.get("sort");
       if(hs&&COLUMNS[tab].some(c=>c[0]===hs)){sortKey=hs;sortDir=hp.get("dir")==="-1"?-1:1;}
-      restoreVisual=hp.get("view")==="tree";
+      // Tree is the default; only an explicit ?...view=table opts out.
+      restoreVisual=hp.get("view")!=="table";
     }catch(e){}
   }catch(err){
     const raw=String(err&&err.message||err);
@@ -1972,6 +2008,7 @@ async function boot(){
   buildFilters(); buildTabs(); buildHeader(); measureRowHeight(); apply();
   setToolbarEnabled(true);
   if(restoreVisual) setVisual(true);
+  else setVisual(false);
   schedulePrewarm();
 }
 boot();
@@ -2059,9 +2096,8 @@ def _render(data: dict[str, Any]) -> str:
     <button id="clearFilters" hidden>Clear search</button>
     <button id="visualBtn" aria-pressed="false" title="Toggle directory tree view (↑/↓ navigate, ←/→ collapse/expand, Enter syncs to table)">🌳 Visual</button>
   </div>
-  <div class="tabs" id="tabs" role="tablist"></div>
+  <div class="tabs" id="tabs" role="tablist"><span class="stats" id="stats" aria-live="polite"></span></div>
 </header>
-<div class="stats" id="stats" aria-live="polite"></div>
 <div class="main">
   <div class="tree-panel hidden" id="treePanel">
     <div class="tree-tools">

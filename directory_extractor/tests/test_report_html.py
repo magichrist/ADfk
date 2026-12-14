@@ -41,6 +41,33 @@ def _result():
 
 
 class TestReportHtml(unittest.TestCase):
+    def test_visual_tree_is_default_and_stats_share_tabs_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "report.html"
+            write_report_html(_result(), out)
+            html = out.read_text(encoding="utf-8")
+        # Stats live inside #tabs, not on their own line.
+        self.assertIn('<div class="tabs" id="tabs" role="tablist">'
+                      '<span class="stats" id="stats"', html)
+        self.assertNotIn('</div>\n<div class="stats" id="stats"', html)
+        self.assertIn("els.tabs.replaceChildren(...buttons, els.stats)", html)
+        # Tree view is the default; table is an explicit opt-out.
+        self.assertIn('restoreVisual=hp.get("view")!=="table"', html)
+        self.assertIn("if(restoreVisual) setVisual(true);", html)
+        # Denser tree rows so more entries fit in the viewport.
+        self.assertIn("const ROW_H_DEFAULT = 24", html)
+        self.assertIn("height:24px", html)
+        # Only level 1 (per-file roots) is expanded by default, and the
+        # tree/detail panels fill the viewport (no blank bottom band).
+        self.assertIn("expanded:parent.depth<0", html)
+        self.assertIn("display:flex;flex-direction:column;height:100vh", html)
+        self.assertIn("min-height:0;background:#0d1320", html)
+        # List-valued attributes render one item per line in details.
+        self.assertIn("function fmtLines(v)", html)
+        self.assertIn("function cleanDetailText(s)", html)
+        self.assertIn('class="av-line"', html)
+        self.assertIn("attrCellHtml(key,lastDetailAttrs[key],vm.dataset.open!==\"1\")", html)
+
     def test_html_embeds_data_and_escapes_script_breakout(self):
         result = _result()
         result.objects[0].dn = "CN=</script><b>x</b>,DC=example,DC=com"

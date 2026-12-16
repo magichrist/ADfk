@@ -11,15 +11,18 @@ from pathlib import Path
 
 from directory_extractor.core.detection import detect_source
 from directory_extractor.core.exporters import export
-from directory_extractor.core.report_html import write_report_html, write_report_html_from_dir
 from directory_extractor.core.pipeline import ExtractionError, ExtractionPipeline
 from directory_extractor.core.registry import ParserRegistry
+from directory_extractor.core.report_html import (
+    write_report_html,
+    write_report_html_from_dir,
+)
 from directory_extractor.core.terminal_dump import dump_result
 from directory_extractor.parsers.ad_explorer import AdExplorerExtractor
 from directory_extractor.parsers.bloodhound_json import BloodHoundJsonExtractor
 from directory_extractor.parsers.dns_zone import DnsZoneExtractor
-from directory_extractor.parsers.ldap.live import LiveLdapExtractor
 from directory_extractor.parsers.ldap.ldif import LdifExtractor
+from directory_extractor.parsers.ldap.live import LiveLdapExtractor
 from directory_extractor.parsers.registry_hive import RegistryHiveExtractor
 from directory_extractor.parsers.sqlite_ldap import SqliteLdapExtractor
 from directory_extractor.parsers.sysvol import SysvolExtractor

@@ -1,4 +1,3 @@
-import hashlib
 import json
 import tempfile
 import unittest
@@ -8,10 +7,15 @@ from directory_extractor.core.detection import DetectionResult
 from directory_extractor.core.exporters import write_ndjson
 from directory_extractor.core.metadata import new_metadata
 from directory_extractor.core.models import (
-    AttributeValue, DirectoryObject, DnsRecord, ExtractionResult,
-    ExtractionStats, ParseIssue, SourceRef,
+    AttributeValue,
+    DirectoryObject,
+    DnsRecord,
+    ExtractionResult,
+    ExtractionStats,
+    ParseIssue,
+    SourceRef,
 )
-from directory_extractor.core.pipeline import ExtractionPipeline, ExtractionError
+from directory_extractor.core.pipeline import ExtractionError, ExtractionPipeline
 from directory_extractor.core.registry import ParserRegistry
 
 

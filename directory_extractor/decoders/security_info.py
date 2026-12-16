@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 
 from directory_extractor.decoders.binary import decode_sid, filetime_to_iso
 from directory_extractor.decoders.registry_hive import RegistryKey
@@ -164,7 +163,7 @@ class SecurityInfo:
     cache_slots: list[str] = field(default_factory=list)
 
     @classmethod
-    def from_keys(cls, keys: list[RegistryKey]) -> "SecurityInfo | None":
+    def from_keys(cls, keys: list[RegistryKey]) -> SecurityInfo | None:
         by_path = {k.path: k for k in keys}
         if ("Policy",) not in by_path:
             return None

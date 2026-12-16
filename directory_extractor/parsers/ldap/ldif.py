@@ -3,15 +3,20 @@ from __future__ import annotations
 
 import base64
 import binascii
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterator
 
 from directory_extractor.core.detection import DetectionResult, detect_source
-from directory_extractor.core.models import (
-    AttributeValue, DirectoryObject, ParseIssue, Relationship, Source, SourceRef,
-)
 from directory_extractor.core.metadata import source_ref
+from directory_extractor.core.models import (
+    AttributeValue,
+    DirectoryObject,
+    ParseIssue,
+    Relationship,
+    Source,
+    SourceRef,
+)
 from directory_extractor.decoders.binary import decode_attribute
 
 CLASS_TYPE_MAP = {

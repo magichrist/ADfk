@@ -12,13 +12,16 @@ from __future__ import annotations
 import configparser
 import re
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 from directory_extractor.core.detection import DetectionResult
 from directory_extractor.core.metadata import source_ref
 from directory_extractor.core.models import (
-    AttributeValue, DirectoryObject, ParseIssue, Source,
+    AttributeValue,
+    DirectoryObject,
+    ParseIssue,
+    Source,
 )
 from directory_extractor.decoders.registry_pol import decode_registry_pol
 

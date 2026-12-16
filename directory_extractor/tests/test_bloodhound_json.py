@@ -1,4 +1,3 @@
-import hashlib
 import json
 import tempfile
 import unittest
@@ -167,7 +166,7 @@ class TestBloodHoundJson(unittest.TestCase):
             gpo_path = write_collection(tmp, "gpos.json", "gpos", [gpo])
             user_path = write_collection(tmp, "users.json", "users",
                                          [prefixed, props_only])
-            gpo_obj = list(self.extractor.extract(gpo_path, {}))[0]
+            gpo_obj = next(iter(self.extractor.extract(gpo_path, {})))
             user_objs = list(self.extractor.extract(user_path, {}))
         self.assertEqual(gpo_obj.object_guid, GUID)
         self.assertIsNone(gpo_obj.object_sid)
@@ -189,7 +188,7 @@ class TestBloodHoundJson(unittest.TestCase):
         item = user_item(Aces=aces, MatchesRules=rules)
         with tempfile.TemporaryDirectory() as tmp:
             path = write_collection(tmp, "users.json", "users", [item])
-            obj = list(self.extractor.extract(path, {}))[0]
+            obj = next(iter(self.extractor.extract(path, {})))
         dumped = obj.to_dict()
         json.dumps(dumped)  # must stay JSON serializable end to end
         self.assertEqual(obj.attributes["Aces"].decoded, [2])
@@ -215,7 +214,7 @@ class TestBloodHoundJson(unittest.TestCase):
         item = user_item(Properties=props, IsDeleted=True)
         with tempfile.TemporaryDirectory() as tmp:
             path = write_collection(tmp, "users.json", "users", [item])
-            obj = list(self.extractor.extract(path, {}))[0]
+            obj = next(iter(self.extractor.extract(path, {})))
         dumped = obj.to_dict()
         self.assertEqual(obj.attributes["serviceprincipalnames"].decoded,
                          ["HTTP/a.example.local", "HTTP/b.example.local"])
@@ -322,13 +321,13 @@ class TestBloodHoundJson(unittest.TestCase):
     def test_source_ref_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = write_collection(tmp, "users.json", "users", [user_item()])
-            obj = list(self.extractor.extract(path, {}))[0]
+            obj = next(iter(self.extractor.extract(path, {})))
         self.assertEqual(obj.source.source_path, str(path))
 
     @unittest.skipUnless(list(CORPUS_DIR.glob("*_users.json")),
                          "BloodHound corpus not present")
     def test_corpus_users(self):
-        path = sorted(CORPUS_DIR.glob("*_users.json"))[0]
+        path = min(CORPUS_DIR.glob("*_users.json"))
         self.assertEqual(detect_source(path).format_id, "bloodhound_json")
         objects = list(self.extractor.extract(path, {}))
         self.assertEqual(len(objects), 19)

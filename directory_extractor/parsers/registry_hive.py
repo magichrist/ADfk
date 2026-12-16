@@ -24,8 +24,8 @@ decoded or exported, only inventoried by name and size.
 from __future__ import annotations
 
 import struct
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 from directory_extractor.core.detection import DetectionResult, detect_source
 from directory_extractor.core.metadata import source_ref

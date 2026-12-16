@@ -1,15 +1,21 @@
 """Identification -> validation -> extraction -> normalization -> stats."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 from directory_extractor.core.correlation import correlate
 from directory_extractor.core.detection import detect_source
 from directory_extractor.core.metadata import new_metadata, source_ref
 from directory_extractor.core.models import (
-    DnsRecord, DirectoryObject, EventRecord, ExtractionResult, ExtractionStats,
-    ParseIssue, Relationship, Source,
+    DirectoryObject,
+    DnsRecord,
+    EventRecord,
+    ExtractionResult,
+    ExtractionStats,
+    ParseIssue,
+    Relationship,
+    Source,
 )
 from directory_extractor.core.registry import ParserRegistry
 

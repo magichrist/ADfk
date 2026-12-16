@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import struct
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from directory_extractor.decoders.binary import filetime_to_iso
 from directory_extractor.decoders.registry_hive import RegistryKey, decode_value
@@ -63,7 +63,7 @@ def _multi(key: RegistryKey, name: str) -> list[str]:
 
 def _epoch_iso(epoch: int) -> str | None:
     try:
-        return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     except (OverflowError, OSError, ValueError):
         return None
 
@@ -186,7 +186,7 @@ class SystemInfo:
     mounted: list[str] = field(default_factory=list)
 
     @classmethod
-    def from_keys(cls, keys: list[RegistryKey]) -> "SystemInfo | None":
+    def from_keys(cls, keys: list[RegistryKey]) -> SystemInfo | None:
         by_path = {k.path: k for k in keys}
         select = by_path.get(("Select",))
         if select is None:
@@ -372,7 +372,7 @@ class SystemInfo:
                     hardware_id=hardware[0] if hardware else "")
 
     def _parse_shimcache_and_bam(self) -> None:
-        session = self._key("Control", "Session Manager")
+        self._key("Control", "Session Manager")
         appcompat = self._key("Control", "Session Manager", "AppCompatCache")
         cache_data = b""
         if appcompat is not None:

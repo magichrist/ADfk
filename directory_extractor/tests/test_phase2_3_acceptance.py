@@ -6,7 +6,6 @@ the committed ``sample-users.ldif`` fixture, and guarded end-to-end CLI
 extraction of the AD Explorer snapshot corpus file.
 """
 import contextlib
-import hashlib
 import io
 import json
 import subprocess

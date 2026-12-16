@@ -38,14 +38,14 @@ import base64
 import csv
 import datetime as dt
 import json
-import os
 import re
 import struct
 import sys
 import time
 import uuid
+from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any
 
 VERSION = "1.0.0"
 
@@ -103,7 +103,7 @@ def log(message: str) -> None:
     print(f"[{dt.datetime.now().astimezone().isoformat(timespec='seconds')}] {message}", flush=True)
 
 
-def die(message: str, code: int = 2) -> "NoReturn":
+def die(message: str, code: int = 2) -> NoReturn:
     print(f"ERROR: {message}", file=sys.stderr)
     raise SystemExit(code)
 
@@ -168,7 +168,7 @@ class Reader:
         # string start; an unaligned find() matches the high zero byte of the
         # final character and silently truncates it.
         start = 1 if offset % 2 else 0
-        stop: Optional[int] = None
+        stop: int | None = None
         for i in range(start, len(chunk) - 1, 2):
             if chunk[i] == 0 and chunk[i + 1] == 0:
                 stop = i
@@ -180,9 +180,9 @@ class Reader:
         return chunk.decode("utf-16-le", "replace")
 
 
-def filetime_to_iso(value: int) -> Optional[str]:
+def filetime_to_iso(value: int) -> str | None:
     try:
-        moment = dt.datetime(1601, 1, 1, tzinfo=dt.timezone.utc) + dt.timedelta(microseconds=value // 10)
+        moment = dt.datetime(1601, 1, 1, tzinfo=dt.UTC) + dt.timedelta(microseconds=value // 10)
         return moment.isoformat(timespec="milliseconds")
     except (OverflowError, ValueError):
         return None
@@ -203,7 +203,7 @@ def decode_sid(blob: bytes) -> str:
     return "-".join(parts)
 
 
-def parse_header(r: Reader) -> Dict[str, Any]:
+def parse_header(r: Reader) -> dict[str, Any]:
     if r.bytes(0, 10, "magic") != MAGIC:
         raise SnapshotError("not an AD Explorer snapshot (expected 'win-ad-ob\\0' magic)")
     return {
@@ -220,8 +220,8 @@ def parse_header(r: Reader) -> Dict[str, Any]:
     }
 
 
-def parse_objects(r: Reader, header: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], int]:
-    objects: List[Dict[str, Any]] = []
+def parse_objects(r: Reader, header: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
+    objects: list[dict[str, Any]] = []
     pos = HEADER_SIZE
     for index in range(header["num_objects"]):
         size = r.u32(pos, f"object[{index}].objSize")
@@ -229,7 +229,7 @@ def parse_objects(r: Reader, header: Dict[str, Any]) -> Tuple[List[Dict[str, Any
         if size < 8 + table_size * 8:
             raise SnapshotError(f"object[{index}]: objSize {size} cannot hold its mapping table")
         r.need(pos, size, f"object[{index}]")
-        entries: List[Dict[str, Any]] = []
+        entries: list[dict[str, Any]] = []
         for j in range(table_size):
             entry_off = pos + 8 + j * 8
             entries.append({
@@ -241,10 +241,10 @@ def parse_objects(r: Reader, header: Dict[str, Any]) -> Tuple[List[Dict[str, Any
     return objects, pos
 
 
-def parse_properties(r: Reader, offset: int) -> Tuple[List[Dict[str, Any]], int]:
+def parse_properties(r: Reader, offset: int) -> tuple[list[dict[str, Any]], int]:
     count = r.count(offset, "numProperties")
     pos = offset + 4
-    properties: List[Dict[str, Any]] = []
+    properties: list[dict[str, Any]] = []
     for index in range(count):
         name_len = r.count(pos, f"property[{index}].lenPropName")
         name = r.utf16_fixed(pos + 4, name_len, f"property[{index}].name")
@@ -272,15 +272,15 @@ def parse_properties(r: Reader, offset: int) -> Tuple[List[Dict[str, Any]], int]
     return properties, pos
 
 
-def _skip_string(r: Reader, pos: int, index: int, label: str) -> Tuple[str, int]:
+def _skip_string(r: Reader, pos: int, index: int, label: str) -> tuple[str, int]:
     length = r.count(pos, f"class[{index}].{label} len")
     return r.utf16_fixed(pos + 4, length, f"class[{index}].{label}"), pos + 4 + length
 
 
-def parse_classes(r: Reader, offset: int) -> Tuple[List[Dict[str, Any]], int]:
+def parse_classes(r: Reader, offset: int) -> tuple[list[dict[str, Any]], int]:
     count = r.count(offset, "numClasses")
     pos = offset + 4
-    classes: List[Dict[str, Any]] = []
+    classes: list[dict[str, Any]] = []
     for index in range(count):
         name, pos = _skip_string(r, pos, index, "className")
         dn, pos = _skip_string(r, pos, index, "DN")
@@ -293,7 +293,7 @@ def parse_classes(r: Reader, offset: int) -> Tuple[List[Dict[str, Any]], int]:
         pos += 4 + unknown_bytes
         num_blocks = r.count(pos, f"class[{index}].numBlocks")
         pos += 4
-        blocks: List[Dict[str, Any]] = []
+        blocks: list[dict[str, Any]] = []
         for j in range(num_blocks):
             unk1 = r.u32(pos, f"class[{index}].block[{j}].unk1")
             length = r.count(pos + 4, f"class[{index}].block[{j}].unk2")
@@ -308,13 +308,13 @@ def parse_classes(r: Reader, offset: int) -> Tuple[List[Dict[str, Any]], int]:
         r.need(pos, 0, f"class[{index}] extra block")
         num_super = r.count(pos, f"class[{index}].numSystemPossSuperiors")
         pos += 4
-        superior: List[str] = []
+        superior: list[str] = []
         for _ in range(num_super):
             value, pos = _skip_string(r, pos, index, "systemPossSuperior")
             superior.append(value)
         num_aux = r.count(pos, f"class[{index}].numAuxiliaryClasses")
         pos += 4
-        auxiliary: List[str] = []
+        auxiliary: list[str] = []
         for _ in range(num_aux):
             value, pos = _skip_string(r, pos, index, "auxiliaryClass")
             auxiliary.append(value)
@@ -335,11 +335,11 @@ def parse_classes(r: Reader, offset: int) -> Tuple[List[Dict[str, Any]], int]:
 
 def decode_attribute(
     r: Reader,
-    prop: Dict[str, Any],
+    prop: dict[str, Any],
     file_offset: int,
-    warnings: List[str],
+    warnings: list[str],
     raw: bool = False,
-) -> List[Any]:
+) -> list[Any]:
     """Decode one ADSI attribute value list at an absolute file offset."""
     name = prop["name"]
     ads_type = prop["ads_type"]
@@ -348,7 +348,7 @@ def decode_attribute(
 
     if ads_type in STRING_TYPES:
         offsets = [r.u32(cursor + i * 4, f"{name} value offset") for i in range(count)]
-        values: List[Any] = []
+        values: list[Any] = []
         for stored in offsets:
             target = file_offset + stored
             if not (0 <= target < r.size):
@@ -394,7 +394,7 @@ def decode_attribute(
                 year, month, _dow, day, hour, minute, second, millis = fields
                 moment = dt.datetime(
                     year, month, day, hour, minute, second, millis * 1000,
-                    tzinfo=dt.timezone.utc,
+                    tzinfo=dt.UTC,
                 )
                 values.append(moment.isoformat(timespec="milliseconds"))
             except ValueError:
@@ -420,12 +420,12 @@ def decode_attribute(
 
 def iter_attributes(
     r: Reader,
-    obj: Dict[str, Any],
-    properties: Sequence[Dict[str, Any]],
-    warnings: List[str],
+    obj: dict[str, Any],
+    properties: Sequence[dict[str, Any]],
+    warnings: list[str],
     raw: bool = False,
-) -> Dict[str, List[Any]]:
-    attributes: Dict[str, List[Any]] = {}
+) -> dict[str, list[Any]]:
+    attributes: dict[str, list[Any]] = {}
     for entry in obj["entries"]:
         index = entry["attr_index"]
         if index >= len(properties):
@@ -463,22 +463,22 @@ def dump_json(path: Path, value: Any) -> None:
         stream.write("\n")
 
 
-def dump_jsonl(path: Path, rows: Iterable[Dict[str, Any]]) -> None:
+def dump_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> None:
     with path.open("w", encoding="utf-8") as stream:
         for row in rows:
             stream.write(json.dumps(row, cls=JsonEncoder, ensure_ascii=False) + "\n")
 
 
-def lower_attrs(attributes: Dict[str, List[Any]]) -> Dict[str, List[Any]]:
+def lower_attrs(attributes: dict[str, list[Any]]) -> dict[str, list[Any]]:
     return {name.lower(): values for name, values in attributes.items()}
 
 
-def first(attributes: Dict[str, List[Any]], key: str) -> Any:
+def first(attributes: dict[str, list[Any]], key: str) -> Any:
     values = attributes.get(key, [])
     return values[0] if values else None
 
 
-def summarize(obj: Dict[str, Any], attributes: Dict[str, List[Any]]) -> Dict[str, Any]:
+def summarize(obj: dict[str, Any], attributes: dict[str, list[Any]]) -> dict[str, Any]:
     attrs = lower_attrs(attributes)
     uac = first(attrs, "useraccountcontrol")
     dn = first(attrs, "distinguishedname") or ""
@@ -525,13 +525,13 @@ def bofhound_timestamp(value: Any) -> str:
         if isinstance(value, str):
             value = int(dt.datetime.fromisoformat(value).timestamp())
         value = int(value) & 0xFFFFFFFF
-        return dt.datetime.fromtimestamp(value, dt.timezone.utc).strftime("%Y%m%d%H%M%S.0Z")
+        return dt.datetime.fromtimestamp(value, dt.UTC).strftime("%Y%m%d%H%M%S.0Z")
     except (ValueError, TypeError, OverflowError, OSError):
         return "0"
 
 
-def bofhound_encode_dict(attributes: Dict[str, Any]) -> str:
-    lines: List[str] = []
+def bofhound_encode_dict(attributes: dict[str, Any]) -> str:
+    lines: list[str] = []
     for key in sorted(attributes.keys()):
         if key.lower() in TIMESTAMP_ATTRS:
             encoded = bofhound_timestamp(attributes[key])
@@ -543,11 +543,11 @@ def bofhound_encode_dict(attributes: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def parse_treeview(r: Reader, header: Dict[str, Any]) -> Dict[str, Any]:
+def parse_treeview(r: Reader, header: dict[str, Any]) -> dict[str, Any]:
     start = header["treeview_offset"]
     if not (0 <= start < r.size):
         return {"offset": start, "size": 0, "offset_table_count": 0, "offset_table": []}
-    table: List[int] = []
+    table: list[int] = []
     pos = r.size
     while pos >= 8:
         value = struct.unpack_from("<Q", r.data, pos - 8)[0]
@@ -567,7 +567,7 @@ def parse_treeview(r: Reader, header: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def write_readme(path: Path, report: Dict[str, Any], mode: str) -> None:
+def write_readme(path: Path, report: dict[str, Any], mode: str) -> None:
     lines = [
         "AD Explorer snapshot extraction",
         "================================",
@@ -605,7 +605,7 @@ def extract_one(source: Path, output_root: Path, mode: str, force: bool) -> Path
         f"attributes={header['num_attributes']} snapshot={header['filetime_iso']}")
 
     started = time.monotonic()
-    warnings: List[str] = []
+    warnings: list[str] = []
     objects, objects_end = parse_objects(r, header)
     log(f"parsed {len(objects)} objects (end at 0x{objects_end:x})")
 
@@ -614,8 +614,8 @@ def extract_one(source: Path, output_root: Path, mode: str, force: bool) -> Path
         die(f"output directory is not empty: {output} (use --force)")
     output.mkdir(parents=True, exist_ok=True)
 
-    properties: List[Dict[str, Any]] = []
-    classes: List[Dict[str, Any]] = []
+    properties: list[dict[str, Any]] = []
+    classes: list[dict[str, Any]] = []
     try:
         properties, meta_end = parse_properties(r, header["metadata_offset"])
         classes, _ = parse_classes(r, meta_end)
@@ -624,7 +624,7 @@ def extract_one(source: Path, output_root: Path, mode: str, force: bool) -> Path
         warnings.append(f"metadata parse failed: {exc}")
         log(f"WARNING: metadata parse failed: {exc}")
 
-    report: Dict[str, Any] = {
+    report: dict[str, Any] = {
         "tool": "extract-ad-snapshot.py",
         "version": VERSION,
         "generated_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -646,7 +646,7 @@ def extract_one(source: Path, output_root: Path, mode: str, force: bool) -> Path
     }
 
     if mode in ("objects", "full"):
-        rows: List[Dict[str, Any]] = []
+        rows: list[dict[str, Any]] = []
         for obj in objects:
             try:
                 attributes = iter_attributes(r, obj, properties, warnings)
@@ -685,7 +685,7 @@ def extract_one(source: Path, output_root: Path, mode: str, force: bool) -> Path
         dump_json(output / "header.json", report)
         dump_jsonl(output / "properties.jsonl", properties)
         dump_jsonl(output / "classes.jsonl", classes)
-        raw_rows: List[Dict[str, Any]] = []
+        raw_rows: list[dict[str, Any]] = []
         for obj in objects:
             blob = r.bytes(
                 obj["offset"] + 8 + len(obj["entries"]) * 8,

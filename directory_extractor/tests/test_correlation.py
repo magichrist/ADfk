@@ -4,7 +4,11 @@ from pathlib import Path
 
 from directory_extractor.core.correlation import correlate
 from directory_extractor.core.models import (
-    AttributeValue, DirectoryObject, DnsRecord, Relationship, SourceRef,
+    AttributeValue,
+    DirectoryObject,
+    DnsRecord,
+    Relationship,
+    SourceRef,
 )
 from directory_extractor.core.pipeline import ExtractionPipeline
 from directory_extractor.core.registry import ParserRegistry

@@ -7,7 +7,10 @@ from ldap3 import SUBTREE
 from directory_extractor.core.pipeline import ExtractionPipeline
 from directory_extractor.core.registry import ParserRegistry
 from directory_extractor.parsers.ldap.live import (
-    LiveLdapExtractor, _build_connection, expand_ranged_values, paged_search,
+    LiveLdapExtractor,
+    _build_connection,
+    expand_ranged_values,
+    paged_search,
 )
 
 

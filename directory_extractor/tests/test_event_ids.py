@@ -1,7 +1,10 @@
 import unittest
 
 from directory_extractor.core.event_ids import (
-    ENCYCLOPEDIA_URL_TEMPLATE, EVENT_ID_INFO, encyclopedia_url, event_name,
+    ENCYCLOPEDIA_URL_TEMPLATE,
+    EVENT_ID_INFO,
+    encyclopedia_url,
+    event_name,
 )
 
 

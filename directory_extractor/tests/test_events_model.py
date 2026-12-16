@@ -8,28 +8,32 @@ from directory_extractor.core.detection import DetectionResult
 from directory_extractor.core.exporters import write_csv, write_json, write_ndjson
 from directory_extractor.core.metadata import new_metadata
 from directory_extractor.core.models import (
-    AttributeValue, DirectoryObject, EventRecord, ExtractionResult,
-    ExtractionStats, SourceRef,
+    AttributeValue,
+    DirectoryObject,
+    EventRecord,
+    ExtractionResult,
+    ExtractionStats,
+    SourceRef,
 )
 from directory_extractor.core.pipeline import ExtractionPipeline
 from directory_extractor.core.registry import ParserRegistry
 
 
 def make_event(**overrides):
-    kwargs = dict(
-        timestamp="2024-01-02T03:04:05Z",
-        channel="Security",
-        provider="Microsoft-Windows-Security-Auditing",
-        event_id=4661,
-        computer="dc01.example.com",
-        level=0,
-        task=12544,
-        opcode=0,
-        keywords=["audit"],
-        record_id=12345,
-        data={"TargetUserName": "alice", "Tags": ["a", "b"]},
-        source=SourceRef("fake_evtx", "input.evtx"),
-    )
+    kwargs = {
+        "timestamp": "2024-01-02T03:04:05Z",
+        "channel": "Security",
+        "provider": "Microsoft-Windows-Security-Auditing",
+        "event_id": 4661,
+        "computer": "dc01.example.com",
+        "level": 0,
+        "task": 12544,
+        "opcode": 0,
+        "keywords": ["audit"],
+        "record_id": 12345,
+        "data": {"TargetUserName": "alice", "Tags": ["a", "b"]},
+        "source": SourceRef("fake_evtx", "input.evtx"),
+    }
     kwargs.update(overrides)
     return EventRecord(**kwargs)
 

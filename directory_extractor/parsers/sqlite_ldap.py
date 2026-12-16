@@ -24,9 +24,9 @@ import shutil
 import sqlite3
 import struct
 import tempfile
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
 from urllib.parse import quote
 
 from directory_extractor.core.detection import DetectionResult, detect_source

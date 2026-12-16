@@ -56,7 +56,7 @@ class TestLdif(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "url.ldif"
             path.write_text(text, encoding="utf-8")
-            obj = list(self.extractor.extract(path, {}))[0]
+            obj = next(iter(self.extractor.extract(path, {})))
         self.assertEqual(obj.attributes["attribute;binary"].decoded[0], "file:///etc/passwd")
 
 

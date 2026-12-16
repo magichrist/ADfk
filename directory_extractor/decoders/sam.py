@@ -248,8 +248,8 @@ def describe_rxact(data: bytes) -> list[str]:
     """
     lines = [
         "Windows registry transaction (RXACT) metadata",
-        "Stores undo/redo information for edits to this hive; "
-        "field layout is undocumented.",
+        ("Stores undo/redo information for edits to this hive; "
+        "field layout is undocumented."),
     ]
     words = [_u32(data, off) for off in range(0, len(data) - 3, 4)]
     if words:
@@ -465,7 +465,7 @@ class SamDatabase:
     groups: dict[tuple[str, ...], SamGroup] = field(default_factory=dict)
 
     @classmethod
-    def open(cls, hive: RegistryHive, bootkey: bytes | None = None) -> "SamDatabase":
+    def open(cls, hive: RegistryHive, bootkey: bytes | None = None) -> SamDatabase:
         db = cls(hive=hive, keys={k.path: k for k in hive.walk()})
         if _USERS_PATH not in db.keys:
             raise SamError("not a SAM hive (no SAM\\Domains\\Account\\Users)")

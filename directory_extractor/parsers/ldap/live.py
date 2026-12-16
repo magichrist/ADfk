@@ -3,13 +3,18 @@ from __future__ import annotations
 
 import os
 import ssl
-from typing import Any, Iterator
+from collections.abc import Iterator
+from typing import Any
 from urllib.parse import urlparse
 
 from directory_extractor.core.detection import DetectionResult
 from directory_extractor.core.metadata import sanitize_source_name
 from directory_extractor.core.models import (
-    AttributeValue, DirectoryObject, ParseIssue, Source, SourceRef,
+    AttributeValue,
+    DirectoryObject,
+    ParseIssue,
+    Source,
+    SourceRef,
 )
 from directory_extractor.decoders.binary import decode_attribute
 
@@ -40,8 +45,7 @@ def paged_search(conn: Any, base: str, filt: str, scope: int,
         conn.search(base, filt, scope, attributes,
                     paged_size=page_size,
                     paged_cookie=None if cookie is True else cookie)
-        for entry in conn.response:
-            yield entry
+        yield from conn.response
         try:
             cookie = conn.result["controls"][PAGED_OID]["value"]["cookie"]
         except (KeyError, TypeError):
@@ -101,9 +105,8 @@ def _build_connection(uri: str, options: dict) -> tuple[Any, str]:
         if not bind_dn or password is None:
             raise ValueError("provide --bind-dn plus LDAP_BIND_PASSWORD, --password-stdin, or --anonymous")
         conn = ldap3.Connection(server, user=bind_dn, password=password)
-    if not use_ssl and options.get("starttls"):
-        if not conn.start_tls():
-            raise RuntimeError("StartTLS failed")
+    if not use_ssl and options.get("starttls") and not conn.start_tls():
+        raise RuntimeError("StartTLS failed")
     if not conn.bind():
         raise RuntimeError(f"bind failed: {conn.result}")
     return conn, sanitize_source_name(uri)

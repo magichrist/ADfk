@@ -14,8 +14,7 @@ import html as _html
 import json
 import re as _re
 import struct as _struct
-import uuid as _uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +29,7 @@ def _pretty_time(value: Any) -> str:
     if _re.fullmatch(r"\d{10}", text):
         epoch = int(text)
         if 946684800 <= epoch <= 4102444800:
-            return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            return datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%d %H:%M:%S")
     match = _re.match(
         r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})"
         r"(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$", text)

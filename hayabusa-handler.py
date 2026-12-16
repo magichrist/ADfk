@@ -23,13 +23,11 @@ import argparse
 import csv
 import json
 import os
-import re
 import shutil
-import stat
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +50,7 @@ COMMANDS = (
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _files_identical(a: Path, b: Path) -> bool:
@@ -301,7 +299,7 @@ def run_command(
             )
         item["returncode"] = completed.returncode
         item["status"] = "ok" if completed.returncode == 0 else "failed"
-    except subprocess.TimeoutExpired as exc:
+    except subprocess.TimeoutExpired:
         item["status"] = "failed"
         item["error"] = f"Timed out after {timeout} seconds"
         item["returncode"] = 124
@@ -638,7 +636,7 @@ def main() -> int:
             "path": str(ef),
             "filename": ef.name,
             "size_bytes": st.st_size,
-            "modified_utc": datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(),
+            "modified_utc": datetime.fromtimestamp(st.st_mtime, UTC).isoformat(),
         })
     input_meta = {
         **input_files_meta[0],
@@ -922,7 +920,7 @@ def main() -> int:
                 break
 
     failed = [item for item in manifest if item.get("status") == "failed"]
-    unsupported = [item for item in manifest if item.get("status") == "unsupported"]
+    [item for item in manifest if item.get("status") == "unsupported"]
     skipped_commands = [cmd for cmd in COMMANDS if not supported.get(cmd, False)]
     total_seconds = round(time.time() - started, 3)
 

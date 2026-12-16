@@ -1,7 +1,11 @@
 import unittest
 
 from directory_extractor.decoders.binary import (
-    decode_attribute, decode_guid, decode_group_type, decode_sid, decode_uac,
+    decode_attribute,
+    decode_group_type,
+    decode_guid,
+    decode_sid,
+    decode_uac,
     filetime_to_iso,
 )
 

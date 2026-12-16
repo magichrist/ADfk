@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import struct
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 
 def decode_sid(raw: bytes) -> str:
@@ -32,7 +33,7 @@ def filetime_to_iso(value: int) -> str | None:
     if value < 0:
         return None
     try:
-        moment = datetime(1601, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=value // 10)
+        moment = datetime(1601, 1, 1, tzinfo=UTC) + timedelta(microseconds=value // 10)
     except (OverflowError, ValueError):
         return None
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")

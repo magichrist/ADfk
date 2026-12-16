@@ -6,8 +6,8 @@ source file is never modified.
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 from directory_extractor.core.detection import (
     DetectionResult,
@@ -37,7 +37,7 @@ def _as_int(value) -> int:
     try:
         return int(value)
     except (TypeError, ValueError):
-        return int(getattr(value, "value"))
+        return int(value.value)
 
 
 def rdata_to_dict(rd) -> dict:

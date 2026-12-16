@@ -86,9 +86,8 @@ class TestCli(unittest.TestCase):
 
     def test_extract_help_documents_noop_flags(self):
         stdout = io.StringIO()
-        with redirect_stdout(stdout):
-            with self.assertRaises(SystemExit):
-                _parser().parse_args(["extract", "--help"])
+        with redirect_stdout(stdout), self.assertRaises(SystemExit):
+            _parser().parse_args(["extract", "--help"])
         help_text = stdout.getvalue().lower()
         self.assertIn("no-op", help_text)
         self.assertIn("--validation", help_text)

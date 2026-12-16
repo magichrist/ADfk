@@ -1,14 +1,16 @@
 import base64
-import hashlib
 import json
-import tempfile
 import unittest
 from pathlib import Path
 
 from directory_extractor.core.metadata import new_metadata, source_ref
 from directory_extractor.core.models import (
-    AttributeValue, DirectoryObject, DnsRecord,
-    ExtractionResult, ExtractionStats, SourceRef,
+    AttributeValue,
+    DirectoryObject,
+    DnsRecord,
+    ExtractionResult,
+    ExtractionStats,
+    SourceRef,
 )
 
 FIXTURE = Path(__file__).parent / "fixtures" / "basic.ldif"

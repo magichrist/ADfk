@@ -8,14 +8,19 @@ modified.
 from __future__ import annotations
 
 import importlib.util
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 from directory_extractor.core.detection import DetectionResult, detect_source
-from directory_extractor.core.models import (
-    AttributeValue, DirectoryObject, DnsRecord, ParseIssue, Relationship, Source,
-)
 from directory_extractor.core.metadata import source_ref
+from directory_extractor.core.models import (
+    AttributeValue,
+    DirectoryObject,
+    DnsRecord,
+    ParseIssue,
+    Relationship,
+    Source,
+)
 from directory_extractor.decoders.dns_record import decode_dns_record
 
 _STANDALONE = Path(__file__).resolve().parents[2] / "extract-ad-snapshot.py"

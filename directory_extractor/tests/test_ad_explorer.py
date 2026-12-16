@@ -1,5 +1,4 @@
 import ipaddress
-import re
 import struct
 import tempfile
 import unittest

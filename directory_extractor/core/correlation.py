@@ -9,9 +9,9 @@ target) are emitted once.
 """
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
-from directory_extractor.core.models import DnsRecord, DirectoryObject, Relationship
+from directory_extractor.core.models import DirectoryObject, DnsRecord, Relationship
 
 
 def _normalize_name(value) -> str | None:

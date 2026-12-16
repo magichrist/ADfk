@@ -12,11 +12,17 @@ from directory_extractor.cli import main
 from directory_extractor.core.exporters import export
 from directory_extractor.core.metadata import new_metadata
 from directory_extractor.core.models import (
-    AttributeValue, DirectoryObject, DnsRecord, ExtractionResult,
-    ExtractionStats, SourceRef,
+    AttributeValue,
+    DirectoryObject,
+    DnsRecord,
+    ExtractionResult,
+    ExtractionStats,
+    SourceRef,
 )
 from directory_extractor.core.report_html import (
-    _binary_summary, report_data_from_dir, write_report_html,
+    _binary_summary,
+    report_data_from_dir,
+    write_report_html,
     write_report_html_from_dir,
 )
 

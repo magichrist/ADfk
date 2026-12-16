@@ -541,7 +541,7 @@ class TestSqliteLdap(unittest.TestCase):
     def test_source_ref_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = _build_synthetic_db(Path(tmp) / "dump.sqlite")
-            obj = list(self.extractor.extract(path, {}))[0]
+            obj = next(iter(self.extractor.extract(path, {})))
         self.assertEqual(obj.source.source_path, str(path))
         self.assertEqual(obj.source.source_type, "sqlite_ldap")
 

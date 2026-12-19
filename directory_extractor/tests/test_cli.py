@@ -89,9 +89,8 @@ class TestCli(unittest.TestCase):
         with redirect_stdout(stdout), self.assertRaises(SystemExit):
             _parser().parse_args(["extract", "--help"])
         help_text = stdout.getvalue().lower()
-        self.assertIn("no-op", help_text)
-        self.assertIn("--validation", help_text)
-        self.assertIn("--stream", help_text)
+        self.assertIn("--no-html", help_text)
+        self.assertIn("--nr", help_text)
 
     def test_find_bundled_hayabusa_accepts_versioned_folder(self):
         with tempfile.TemporaryDirectory() as tmp:

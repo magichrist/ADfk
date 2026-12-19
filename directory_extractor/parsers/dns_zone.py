@@ -37,7 +37,10 @@ def _as_int(value) -> int:
     try:
         return int(value)
     except (TypeError, ValueError):
-        return int(value.value)
+        try:
+            return int(value.value)
+        except (AttributeError, TypeError, ValueError):
+            return 0
 
 
 def rdata_to_dict(rd) -> dict:

@@ -289,9 +289,6 @@ def describe_supplemental_credentials(data: bytes) -> list[str]:
     return lines
 
 
-_SUPPLEMENTAL_LABEL_RE = re.compile(rb"(?:[ -~]\x00){4,}")
-
-
 _ACCOUNT_FLAG_BITS = (
     (0x0001, "disabled"),
     (0x0002, "homeDirectoryRequired"),
@@ -316,6 +313,8 @@ _SERVER_ROLES = {
     2: "Workstation",
     3: "Member server",
 }
+
+_SUPPLEMENTAL_LABEL_RE = re.compile(rb"(?:[ -~]\x00){4,}")
 
 
 def _duration_days(raw: int) -> float | None:

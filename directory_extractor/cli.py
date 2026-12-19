@@ -107,6 +107,11 @@ def _consume_sources(positionals: list[str],
     for the output-dir slot (``dex.py sam ./out``). With ``--nr`` there
     is no output slot, so every positional is a source, and a directory
     expands to the files directly inside it (``dex.py ./SAM-Files --nr``).
+
+    With ``--nr`` only existing files and directories are treated as
+    sources; a bare non-existent path (e.g. a mistyped output slot) is
+    left in ``rest`` instead of being swallowed as a phantom source and
+    later failing with a confusing FileNotFoundError.
     """
     sources: list[str] = []
     rest = list(positionals)
@@ -121,7 +126,10 @@ def _consume_sources(positionals: list[str],
                 str(p) for p in sorted(path.iterdir(), key=lambda p: p.name)
                 if p.is_file())
         elif no_report:
-            sources.append(rest.pop(0))
+            # Not a file and not an existing directory: stop consuming
+            # so the caller can treat it as the (ignored) output slot
+            # instead of a missing source.
+            break
         else:
             break
     return sources, rest
@@ -146,10 +154,15 @@ def _rewrite_oneshot(raw_args: list[str], no_report: bool = False) -> list[str]:
         expanded, _ = _consume_sources([source], True)
         sources = expanded + more
     rewritten = ["extract", PARSER_ALIASES.get(parser_type, parser_type)] + sources
-    if rest:
-        rewritten += ["--output", rest.pop(0)]
-    rewritten += flags
-    rewritten += rest
+    # With --nr there is no output slot: never add --output, and drop any
+    # leftover non-source tokens instead of treating them as phantom inputs.
+    if not no_report:
+        if rest:
+            rewritten += ["--output", rest.pop(0)]
+        rewritten += flags
+        rewritten += rest
+    else:
+        rewritten += flags
     return rewritten
 
 
@@ -189,14 +202,24 @@ def _rewrite_auto(raw_args: list[str],
         dir_sources, _ = _consume_sources([first], True)
         more, rest = _consume_sources(positionals, True)
         sources = dir_sources + more
+        # Detect each file individually. A mixed directory (e.g. users.ldif +
+        # zone.zone) may contain different formats; pick the first detectable
+        # parser as the initial choice, and let the per-file parser correction
+        # in main() switch each file to its own detected parser so every file
+        # is extracted with the right one.
+        detected_parser = None
         for candidate in sources:
             detected = _AUTO_FORMATS.get(detect_source(Path(candidate)).format_id)
             if detected is not None:
-                return (["extract", detected] + sources + flags + rest, None)
-        return raw_args, (
-            f"could not auto-detect a parser for any file in {first!r}; "
-            f"specify the type: dex.py <type> <file>... with type one of: "
-            f"{', '.join(sorted(_ONESHOT_TYPES))}")
+                detected_parser = detected
+                break
+        if detected_parser is None:
+            return raw_args, (
+                f"could not auto-detect a parser for any file in {first!r}; "
+                f"specify the type: dex.py <type> <file>... with type one of: "
+                f"{', '.join(sorted(_ONESHOT_TYPES))}")
+        rewritten = ["extract", detected_parser] + sources + flags
+        return (rewritten, None)
     detection = detect_source(Path(first))
     parser_name = _AUTO_FORMATS.get(detection.format_id)
     if parser_name is None:
@@ -218,10 +241,15 @@ def _rewrite_auto(raw_args: list[str],
             f"{', '.join(sorted(_ONESHOT_TYPES))}")
     more, rest = _consume_sources(positionals, no_report)
     rewritten = ["extract", parser_name, first] + more
-    if rest:
-        rewritten += ["--output", rest.pop(0)]
-    rewritten += flags
-    rewritten += rest
+    # With --nr there is no output slot: never add --output, and drop any
+    # leftover non-source tokens instead of treating them as phantom inputs.
+    if not no_report:
+        if rest:
+            rewritten += ["--output", rest.pop(0)]
+        rewritten += flags
+        rewritten += rest
+    else:
+        rewritten += flags
     return rewritten, None
 
 
@@ -324,10 +352,6 @@ def _parser() -> argparse.ArgumentParser:
     extract.add_argument("--max-file-size", type=int, default=2 * 1024 ** 3)
     extract.add_argument("--max-records", type=int, default=1_000_000)
     extract.add_argument("--attribute", action="append", default=[])
-    extract.add_argument("--validation", choices=("lenient", "standard", "strict"), default="standard",
-                         help="(no-op, kept for compatibility: validation level is currently unused)")
-    extract.add_argument("--stream", action="store_true",
-                         help="(no-op, kept for compatibility: output is always buffered in this phase)")
     extract.add_argument("--no-html", action="store_true",
                          help="do not write the interactive report.html")
     extract.add_argument("--nr", "--no-report", dest="no_report", action="store_true",
@@ -681,7 +705,6 @@ def main(argv: list[str] | None = None) -> int:
             pipeline = ExtractionPipeline(
                 registry, max_file_size=args.max_file_size,
                 max_records=args.max_records, attribute_filter=args.attribute or None,
-                validation_level=args.validation,
             )
             parser_name = PARSER_ALIASES.get(args.parser, args.parser)
             sources = _dedupe_sources(list(args.source))

@@ -145,18 +145,22 @@ class RegistryHiveExtractor:
     def validate(self, source: Source) -> list[ParseIssue]:
         path = Path(source)
         try:
-            hive = RegistryHive(path.read_bytes())
-        except (HiveError, OSError) as exc:
+            data = path.read_bytes()
+        except OSError as exc:
+            return [ParseIssue("error", "invalid_registry_hive",
+                               f"unreadable hive: {exc}")]
+        if data[:4] != b"regf":
+            return [ParseIssue("error", "invalid_registry_hive",
+                               "not a registry hive (missing regf signature)")]
+        try:
+            RegistryHive(data)
+        except HiveError as exc:
             return [ParseIssue("error", "invalid_registry_hive", str(exc))]
-        issues = [ParseIssue("warning", "hive_warning", w)
-                  for w in hive.warnings]
-        # Structural walk (no value decoding) so recoverable damage is
-        # reported up front instead of silently truncating the dump.
-        for _ in hive.walk(collect_values=False):
-            pass
-        issues.extend(ParseIssue("warning", "hive_warning", w)
-                      for w in hive.warnings[len(issues):])
-        return issues
+        # Full structural walk + value decoding happens in extract();
+        # here we only confirm the header and root key are readable so
+        # the pipeline can short-circuit on obviously wrong input without
+        # reading the hive twice.
+        return []
 
     def extract(self, source: Source, options: dict) -> Iterator[DirectoryObject]:
         path = Path(source)

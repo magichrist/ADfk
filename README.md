@@ -62,7 +62,8 @@ Unknown attributes/classes/record types are **preserved**, never dropped.
 Hayabusa is external (not in git, not pip). If it's missing, `dex` prints these steps and exits cleanly:
 
 1. Download the zip for your OS/arch from **<https://github.com/Yamato-Security/hayabusa/releases/latest>**
-2. Unzip it here **intact** — binary + `config/` + `rules/` — as `hayabusa-4/`
+2. Unzip it here **intact** — binary + `config/` + `rules/` — as `hayabusa/`
+   (or `hayabusa-4/`; a versioned `hayabusa-*` folder works too)
 3. Re-run the same command ✅
 
 *Or put a full Hayabusa distribution on `PATH`.*

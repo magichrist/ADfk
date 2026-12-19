@@ -171,8 +171,8 @@ def _hayabusa_setup_hint() -> str:
         "     together with its `config/` and `rules/` folders (unzip alone\n"
         "     is not enough if you move only the binary).\n"
         "  3. Use it one of these ways, then re-run the same command:\n"
-        "       * place the folder next to dex.py as `hayabusa-4/`\n"
-        "         (a versioned `hayabusa-4*/` folder works too), or\n"
+        "       * place the folder next to dex.py as `hayabusa/` or\n"
+        "         `hayabusa-4/` (a versioned `hayabusa-*/` folder works too), or\n"
         "       * pass its path as the last argument:\n"
         "           hayabusa-handler <file.evtx> <path-to-hayabusa-folder>\n"
         "       * or put the executable (with config/ and rules/ alongside)\n"
@@ -238,7 +238,7 @@ def resolve_hayabusa(explicit_dir: str | None, cwd: Path) -> tuple[Path, Path, P
         raise ValueError(
             "Found `hayabusa` in PATH, but could not find its matching `rules/config/` and `config/` folders.\n"
             "Pass the extracted Hayabusa distribution as the second argument, for example:\n"
-            "  hayabusa-handler evidence.evtx /path/to/hayabusa-4.5.2-mac-aarch64\n\n"
+            "  hayabusa-handler evidence.evtx /path/to/hayabusa\n\n"
             + _hayabusa_setup_hint()
         )
 

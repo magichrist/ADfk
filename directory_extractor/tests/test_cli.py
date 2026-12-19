@@ -107,9 +107,26 @@ class TestCli(unittest.TestCase):
             (canonical / "hayabusa").write_bytes(b"")
             self.assertEqual(_find_bundled_hayabusa(root), canonical)
 
+    def test_find_bundled_hayabusa_accepts_plain_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertIsNone(_find_bundled_hayabusa(root))
+            plain = root / "hayabusa"
+            plain.mkdir()
+            # The right name alone is not enough - the binary must be present.
+            self.assertIsNone(_find_bundled_hayabusa(root))
+            (plain / "hayabusa").write_bytes(b"")
+            self.assertEqual(_find_bundled_hayabusa(root), plain)
+            # The canonical name still takes priority when both exist.
+            canonical = root / "hayabusa-4"
+            canonical.mkdir()
+            (canonical / "hayabusa").write_bytes(b"")
+            self.assertEqual(_find_bundled_hayabusa(root), canonical)
+
     def test_hayabusa_missing_message_instructs_download(self):
         message = _hayabusa_missing_message(Path("/repo"))
         self.assertIn(HAYABUSA_RELEASES_URL, message)
+        self.assertIn("hayabusa/", message)
         self.assertIn("hayabusa-4", message)
         self.assertIn("config/", message)
         self.assertIn("rules/", message)
@@ -133,6 +150,7 @@ class TestCli(unittest.TestCase):
             self.assertEqual(code, 2)
             text = err.getvalue()
             self.assertIn(HAYABUSA_RELEASES_URL, text)
+            self.assertIn("hayabusa/", text)
             self.assertIn("hayabusa-4", text)
             self.assertIn("config/", text)
             self.assertIn("rules/", text)

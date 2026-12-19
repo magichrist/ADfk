@@ -53,11 +53,12 @@ File/
 # Downloaded, not tracked: EVTX parsing delegates to hayabusa-handler.py,
 # which needs this external engine. Get the latest release zip from
 # https://github.com/Yamato-Security/hayabusa/releases/latest
-# and unzip it here intact (hayabusa + config/ + rules/) as hayabusa-4/
-# (a versioned hayabusa-4*/ folder straight from the zip is also accepted).
-# Without it, dex prints these setup instructions and exits on EVTX files;
+# and unzip it here intact (hayabusa + config/ + rules/) as hayabusa/ or
+# hayabusa-4/ (a versioned hayabusa-*/ folder straight from the zip also
+# works). Without it, dex prints setup instructions and exits on EVTX files;
 # a `hayabusa` binary on PATH (with config/+rules/) also works.
-# To vendor it in git instead, delete the hayabusa-4*/ line below.
+# To vendor it in git instead, delete the two lines below.
+hayabusa/
 hayabusa-4*/
 
 # --- Generated output (dex/hayabusa-handler runs) ---

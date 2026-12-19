@@ -301,8 +301,10 @@ def _parser() -> argparse.ArgumentParser:
             "\n"
             "EVTX logs: dex delegates to AD/hayabusa-handler.py automatically\n"
             "when the file is detected as EVTX (dex.py <file.evtx> [output] or\n"
-            "dex.py evtx <file.evtx> [output]); the Hayabusa report with\n"
-            "report.html is written under <output>/report/ (directly in <output>/ when it is named report)."))
+            "dex.py evtx <file.evtx> [output]); Hayabusa is found in a\n"
+            "`hayabusa/` or `hayabusa-4/` folder next to dex.py, or on PATH.\n"
+            "The report with report.html is written under <output>/report/\n"
+            "(directly in <output>/ when it is named report)."))
     sub = parser.add_subparsers(dest="command", required=True)
 
     for name in ("inspect", "identify"):
@@ -383,8 +385,9 @@ def _evtx_invocation(raw_args: list[str]) -> tuple[str, str, list[str]] | None:
     """Recognize `dex.py evtx <file> [out] ...` and auto-detected EVTX files.
 
     EVTX parsing is delegated to the bundled hayabusa-handler.py (which
-    drives AD/hayabusa-4 and auto-generates report.html via
-    hayabusa-search.py). Returns (file, output_dir, extra_handler_flags).
+    drives a bundled Hayabusa folder - `hayabusa/` or `hayabusa-4/` - and
+    auto-generates report.html via hayabusa-search.py). Returns
+    (file, output_dir, extra_handler_flags).
     """
     if not raw_args:
         return None
@@ -420,11 +423,13 @@ HAYABUSA_RELEASES_URL = "https://github.com/Yamato-Security/hayabusa/releases/la
 def _find_bundled_hayabusa(ad_dir: Path) -> Path | None:
     """Hayabusa distribution folder bundled next to dex.py, if downloaded.
 
-    Accepts the canonical ``hayabusa-4/`` layout as well as a versioned
-    folder straight out of a release zip (``hayabusa-4.5.2-mac-aarch64/``).
+    Accepts a plain ``hayabusa/`` folder, the canonical ``hayabusa-4/``
+    layout, and versioned folders straight out of a release zip
+    (``hayabusa-4.5.2-mac-aarch64/``). The folder name is only a hint: any
+    candidate containing the ``hayabusa`` executable is accepted.
     """
-    candidates = [ad_dir / "hayabusa-4"]
-    candidates += sorted(p for p in ad_dir.glob("hayabusa-4*") if p.is_dir())
+    candidates = [ad_dir / "hayabusa-4", ad_dir / "hayabusa"]
+    candidates += sorted(p for p in ad_dir.glob("hayabusa-*") if p.is_dir())
     seen: set[Path] = set()
     for candidate in candidates:
         if candidate in seen:
@@ -454,7 +459,8 @@ def _hayabusa_missing_message(ad_dir: Path) -> str:
         "requirements.txt, and not tracked in git.",
         "",
         "Hayabusa was not found where dex looks for it:",
-        "  * bundled folder:  hayabusa-4/hayabusa (next to dex.py)",
+        "  * bundled folder:  hayabusa/ or hayabusa-4/ (next to dex.py;",
+        "                     versioned hayabusa-* folders work too)",
         "  * a `hayabusa` executable on PATH",
         "",
         "Set it up once (about a minute):",
@@ -470,16 +476,15 @@ def _hayabusa_missing_message(ad_dir: Path) -> str:
         "",
         "  2. Unzip it into this repo folder (the folder containing dex.py).",
         "     Keep everything intact - executable, config/ and rules/",
-        "     together. The folder must end up named `hayabusa-4/`:",
+        "     together. Name the folder `hayabusa/` (or `hayabusa-4/`):",
         "",
-        "       hayabusa-4/",
+        "       hayabusa/",
         "         hayabusa      <- the Hayabusa executable",
         "         config/       <- profiles etc.",
         "         rules/        <- detection rules",
         "",
-        "     If the zip extracts `hayabusa-<version>-<platform>/`, rename",
-        "     that folder to `hayabusa-4` (a versioned `hayabusa-4*/` folder",
-        "     is also picked up automatically).",
+        "     A versioned folder straight from the zip (hayabusa-4*/ or",
+        "     hayabusa-*/) is also picked up automatically.",
         "",
         "  3. Re-run the same command - EVTX parsing will just work.",
         "",
